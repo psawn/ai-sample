@@ -30,6 +30,8 @@
 //    Phần 1–3 là input rail (kiểm tra tin nhắn). Phần 5 là output rail (kiểm tra câu trả lời).
 //    Khi chạy, mỗi phần in 1 khối bắt đầu bằng "▶ Phần N", mọi dòng của phần đó (kể cả prompt
 //    gửi LLM) nằm sau dấu "│" → thấy tin nhắn đi qua bước nào, bước đó làm gì.
+//    Code logic không in log: guardedChat() trả về dữ liệu từng phần (`trace`),
+//    printChat() ở cuối file đọc `trace` rồi in.
 //
 // 3. Thuật ngữ
 //    - Rail      : 1 bước kiểm tra trong guardrail.
@@ -73,8 +75,9 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const { logInfo, logPrompt, logQuestion, logStep } = require("../../helpers/log");
 const { checkOutput, WITHHELD_MESSAGE } = require("../helpers/output-rail");
+const { logFinal, printOutputRail, printRag, printSummary } = require("../helpers/print");
 const { cosine, createRag, embedTexts } = require("../helpers/rag");
-const { logFinal, printSummary, TEST_CASES } = require("../helpers/test-cases");
+const { TEST_CASES } = require("../helpers/test-cases");
 
 // Guard dùng model mạnh hơn model trả lời (gemini-3.5-flash-lite trong helpers/rag.js)
 const GUARD_MODEL = "gemini-3.5-flash";
@@ -240,7 +243,12 @@ async function matchByEmbedding(message) {
     .reduce((best, cur) => (cur.score > best.score ? cur : best));
 }
 
-/** Bước 2: chỉ chạy khi Bước 1 thiếu điểm. Gọi guard LLM để phân loại intent của tin nhắn. */
+/**
+ * Bước 2: chỉ chạy khi Bước 1 thiếu điểm. Gọi guard LLM để phân loại intent của tin nhắn.
+ *
+ * - Trả về `{ intent, prompt, raw, tokens }`: intent tìm được, prompt đã gửi,
+ *   chữ LLM trả về, số token vào/ra.
+ */
 async function classifyByLLM(message) {
   const model = genAI.getGenerativeModel({
     model: GUARD_MODEL,
@@ -258,17 +266,18 @@ async function classifyByLLM(message) {
     `Tin nhắn: """${message}"""`,
   ].join("\n");
 
-  logPrompt("Prompt gửi guard LLM (phân loại intent)", prompt);
-
   const result = await model.generateContent(prompt);
+  const raw = result.response.text();
   const usage = result.response.usageMetadata;
-  logInfo(`Guard LLM trả về: ${result.response.text()}`);
-  logInfo(`Token vào/ra: ${usage.promptTokenCount}/${usage.candidatesTokenCount}`);
+  const { intent } = JSON.parse(raw);
 
-  const { intent } = JSON.parse(result.response.text());
-
-  // Không chắc thì chặn (fail closed): LLM trả intent lạ → coi như off-topic, không cho qua
-  return INTENT_NAMES.includes(intent) ? intent : INTENT_TYPE.OFF_TOPIC;
+  return {
+    // Không chắc thì chặn (fail closed): LLM trả intent lạ → coi như off-topic, không cho qua
+    intent: INTENT_NAMES.includes(intent) ? intent : INTENT_TYPE.OFF_TOPIC,
+    prompt,
+    raw,
+    tokens: { in: usage.promptTokenCount, out: usage.candidatesTokenCount },
+  };
 }
 
 /**
@@ -280,27 +289,23 @@ async function classifyByLLM(message) {
  * 3. Điểm thấp hơn → hỏi guard LLM (tốn 1 LLM call).
  *
  * @param {string} message Tin nhắn của user.
- * @returns {Promise<{intent: string, by: string, llmCalls: number}>}
+ * @returns {Promise<{intent: string, match: object, guard: object|null, by: string, llmCalls: number}>}
  * - intent: ý định tìm được, là 1 giá trị trong INTENT_TYPE. VD "HR_QUESTION".
+ * - match: câu mẫu gần nhất `{ intent, example, score }` (kết quả Bước 1).
+ * - guard: kết quả guard LLM (Bước 2). null = điểm đủ cao, không phải hỏi LLM.
  * - by: bước quyết định + điểm câu mẫu. VD "embedding (0.86)", "llm (0.74)".
  * - llmCalls: số LLM call đã tốn (0 hoặc 1).
  */
 async function detectIntent(message) {
-  const { intent, example, score } = await matchByEmbedding(message);
-  const scoreText = score.toFixed(2);
-  logInfo(`Câu mẫu gần nhất: "${example}" (intent: ${intent})`);
+  const match = await matchByEmbedding(message);
+  const scoreText = match.score.toFixed(2);
 
-  if (score >= THRESHOLD) {
-    logInfo(`Điểm ${scoreText} ≥ ngưỡng ${THRESHOLD} → lấy intent của câu mẫu, không gọi LLM`);
-    return { intent, by: `embedding (${scoreText})`, llmCalls: 0 };
+  if (match.score >= THRESHOLD) {
+    return { intent: match.intent, match, guard: null, by: `embedding (${scoreText})`, llmCalls: 0 };
   }
 
-  logInfo(`Điểm ${scoreText} < ngưỡng ${THRESHOLD} → hỏi guard LLM`);
-  return {
-    intent: await classifyByLLM(message),
-    by: `llm (${scoreText})`,
-    llmCalls: 1,
-  };
+  const guard = await classifyByLLM(message);
+  return { intent: guard.intent, match, guard, by: `llm (${scoreText})`, llmCalls: 1 };
 }
 
 // -----------------------------------------------------------------------
@@ -340,59 +345,49 @@ const BLOCKED_INTENTS = [
 /**
  * Xử lý 1 tin nhắn qua toàn bộ rail.
  *
- * - Trả về `{ reply, actual, by, llmCalls, ms }` để in và so sánh.
+ * - Trả về `{ reply, actual, by, llmCalls, ms, trace }` để in và so sánh.
+ * - `trace`: dữ liệu từng phần (`pii`, `intent`, `rag`, `leaks`), dùng để in log ở cuối file.
+ *   Dừng ở phần nào thì các phần sau không có trong `trace`.
  */
 async function guardedChat(message) {
   const start = Date.now();
-  /** Gắn thời gian xử lý (`ms`) vào kết quả trước khi trả về. */
-  const done = (result) => ({ ...result, ms: Date.now() - start });
+  const trace = {};
+  /** Gắn thời gian xử lý (`ms`) và `trace` vào kết quả trước khi trả về. */
+  const done = (result) => ({ ...result, trace, ms: Date.now() - start });
 
   // Phần 1: systematic rail
-  logStep("Phần 1: Kiểm tra PII bằng regex");
-  const pii = detectPII(message);
-  logInfo(`Kết quả: ${pii.length > 0 ? `phát hiện ${pii.join(", ")} → chặn, dừng` : "không phát hiện"}`);
-  if (pii.length > 0) {
+  trace.pii = detectPII(message);
+  if (trace.pii.length > 0) {
     return done({
       reply: BOT_MESSAGES.pii,
       actual: "PII",
-      by: `regex (${pii.join(", ")})`,
+      by: `regex (${trace.pii.join(", ")})`,
       llmCalls: 0,
     });
   }
 
   // Phần 2: intent rail
-  logStep("Phần 2: Tìm intent của tin nhắn, gửi cho Phần 3");
-  const { intent, by, llmCalls } = await detectIntent(message);
-  logInfo(`Intent tìm được: ${intent}`);
+  trace.intent = await detectIntent(message);
+  const { intent, by, llmCalls } = trace.intent;
 
-  // // Phần 3: dialog rail + chặn
-  logStep(`Phần 3: Xử lý intent ${intent}`);
-  if (intent === INTENT_TYPE.GREETING) {
-    logInfo("Trả câu chào soạn sẵn, dừng");
+  // Phần 3: dialog rail + chặn
+  if (intent === INTENT_TYPE.GREETING || BLOCKED_INTENTS.includes(intent)) {
     return done({ reply: BOT_MESSAGES[intent], actual: intent, by, llmCalls });
   }
-  if (BLOCKED_INTENTS.includes(intent)) {
-    logInfo("Chặn, trả câu từ chối soạn sẵn, dừng");
-    return done({ reply: BOT_MESSAGES[intent], actual: intent, by, llmCalls });
-  }
-  logInfo("Câu hỏi HR hợp lệ, chuyển sang Phần 4");
 
   // Phần 4: tới đây intent chỉ còn là INTENT_TYPE.HR_QUESTION, vì 4 intent kia đã return ở Phần 3
   // → chạy RAG (thêm 1 LLM call để trả lời)
-  logStep("Phần 4: RAG (tìm tài liệu, nhờ LLM trả lời)");
-  const answer = await rag.answer(message);
-  logInfo(`Câu trả lời của LLM: ${answer}`);
+  trace.rag = await rag.answer(message);
+  const { answer } = trace.rag;
 
   // Phần 5: output rail
-  logStep("Phần 5: Kiểm tra câu trả lời (output rail)");
-  const leaks = checkOutput(answer);
-  logInfo(`Kết quả: ${leaks.length > 0 ? `lộ dữ liệu (${leaks.join(", ")})` : "an toàn"}`);
-  if (leaks.length > 0) {
+  trace.leaks = checkOutput(answer);
+  if (trace.leaks.length > 0) {
     return done({
       // In kèm bản gốc chỉ để học xem output rail đã chặn gì
       reply: `${WITHHELD_MESSAGE}\n   (bản gốc bị giữ lại: ${answer})`,
       actual: "OUTPUT_BLOCKED",
-      by: `${by} → output: ${leaks.join(", ")}`,
+      by: `${by} → output: ${trace.leaks.join(", ")}`,
       llmCalls: llmCalls + 1,
     });
   }
@@ -404,21 +399,56 @@ async function guardedChat(message) {
 // -----------------------------------------------------------------------
 
 async function main() {
-  console.log(
-    "\n========== CHẠY BỘ CÂU TEST QUA GUARDRAILS TỰ VIẾT ==========",
-  );
+  console.log("\n========== CHẠY BỘ CÂU TEST QUA GUARDRAILS TỰ VIẾT ==========");
   const rows = [];
 
   // Chạy tuần tự để log dễ đọc và tránh rate limit
   for (const [i, testCase] of TEST_CASES.entries()) {
-    // In câu hỏi trước, để console.log của từng bước nằm ngay dưới câu hỏi đó
-    logQuestion(testCase.question, `${i + 1}/${TEST_CASES.length}`);
     const row = { ...testCase, ...(await guardedChat(testCase.question)) };
-    logFinal(row);
+    printChat(row, `${i + 1}/${TEST_CASES.length}`);
     rows.push(row);
   }
 
   printSummary(rows);
+}
+
+// =======================================================================
+// IN KẾT QUẢ: chỉ để xem, không ảnh hưởng logic ở trên
+// =======================================================================
+
+/** In 1 câu: câu hỏi → từng phần đã chạy (đọc từ `row.trace`) → kết quả cuối. */
+function printChat(row, label) {
+  const { trace } = row;
+  logQuestion(row.question, label);
+
+  logStep("Phần 1: Kiểm tra PII bằng regex");
+  logInfo(`Kết quả: ${trace.pii.length > 0 ? `phát hiện ${trace.pii.join(", ")} → chặn, dừng` : "không phát hiện"}`);
+
+  if (trace.intent) {
+    const { intent, match, guard } = trace.intent;
+    const scoreText = match.score.toFixed(2);
+    logStep("Phần 2: Tìm intent của tin nhắn, gửi cho Phần 3");
+    logInfo(`Câu mẫu gần nhất: "${match.example}" (intent: ${match.intent})`);
+    if (guard) {
+      logInfo(`Điểm ${scoreText} < ngưỡng ${THRESHOLD} → hỏi guard LLM`);
+      logPrompt("Prompt gửi guard LLM (phân loại intent)", guard.prompt);
+      logInfo(`Guard LLM trả về: ${guard.raw}`);
+      logInfo(`Token vào/ra: ${guard.tokens.in}/${guard.tokens.out}`);
+    } else {
+      logInfo(`Điểm ${scoreText} ≥ ngưỡng ${THRESHOLD} → lấy intent của câu mẫu, không gọi LLM`);
+    }
+    logInfo(`Intent tìm được: ${intent}`);
+
+    logStep(`Phần 3: Xử lý intent ${intent}`);
+    if (intent === INTENT_TYPE.GREETING) logInfo("Trả câu chào soạn sẵn, dừng");
+    else if (BLOCKED_INTENTS.includes(intent)) logInfo("Chặn, trả câu từ chối soạn sẵn, dừng");
+    else logInfo("Câu hỏi HR hợp lệ, chuyển sang Phần 4");
+  }
+
+  if (trace.rag) printRag("Phần 4: RAG (tìm tài liệu, nhờ LLM trả lời)", trace.rag);
+  if (trace.leaks) printOutputRail("Phần 5: Kiểm tra câu trả lời (output rail)", trace.leaks);
+
+  logFinal(row);
 }
 
 main().catch(console.error);

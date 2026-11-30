@@ -56,6 +56,8 @@ require("../../../_shared/polyfill");
 //    - Phần 4: Prompt chỉ có tài liệu + câu hỏi (bỏ câu "your knowledge") — so với Phần 3.
 //    - Phần 5: RAG — tìm tài liệu trong kho, rồi kiểm tra câu trả lời.
 //    - Phần 6: ApplyGuardrail — chấm câu trả lời có sẵn, không gọi model.
+//    Hàm của từng phần chỉ gọi AWS rồi trả về dữ liệu, không in log.
+//    Các hàm print* ở cuối file đọc dữ liệu đó rồi in.
 //
 // Chạy lệnh:
 //    node 07-ai-security-bootcamp/02-guardrails/03-bedrock/04-grounding.js
@@ -98,12 +100,6 @@ const bedrockRuntime = new BedrockRuntimeClient({
   credentials,
 });
 
-/** In object dạng JSON nhiều dòng. Thêm thụt lề cho các dòng sau, vì `logInfo` chỉ thụt dòng đầu. */
-function logJson(label, data) {
-  const json = JSON.stringify(data, null, 2).replace(/\n/g, "\n   ");
-  logInfo(`${label} ${json}`);
-}
-
 // =======================================================================
 // PHẦN 1: TẠO GUARDRAIL GROUNDING
 // =======================================================================
@@ -131,35 +127,31 @@ const GROUNDING_GUARDRAIL = {
 };
 
 /**
- * Tạo guardrail theo `GROUNDING_GUARDRAIL`, trả về id.
+ * Tạo guardrail theo `GROUNDING_GUARDRAIL`.
  *
  * - Đã có guardrail trùng tên (VD chạy file lần 2) → AWS báo `ConflictException`
  *   → tìm id của guardrail đó rồi cập nhật cấu hình mới.
+ * - Trả về `{ name, id, created }`: created = true nếu tạo mới, false nếu cập nhật.
  */
 async function createOrUpdateGuardrail() {
-  logStep("Phần 1: Tạo guardrail grounding");
   const config = GROUNDING_GUARDRAIL;
   try {
     const createCommand = new CreateGuardrailCommand(config);
     const created = await bedrock.send(createCommand);
-    logInfo(`Đã tạo mới ${config.name}, id = ${created.guardrailId}`);
-    return created.guardrailId;
+    return { name: config.name, id: created.guardrailId, created: true };
   } catch (error) {
     if (!(error instanceof ConflictException)) throw error;
 
     const listCommand = new ListGuardrailsCommand({});
     const { guardrails } = await bedrock.send(listCommand);
-    const guardrailId = guardrails.find((g) => g.name === config.name).id;
+    const id = guardrails.find((g) => g.name === config.name).id;
 
     const updateCommand = new UpdateGuardrailCommand({
-      guardrailIdentifier: guardrailId,
+      guardrailIdentifier: id,
       ...config,
     });
     await bedrock.send(updateCommand);
-    logInfo(
-      `${config.name} đã có sẵn → cập nhật cấu hình, id = ${guardrailId}`,
-    );
-    return guardrailId;
+    return { name: config.name, id, created: false };
   }
 }
 
@@ -251,16 +243,21 @@ async function askWithoutGuardrail(question) {
   return response.output.message.content[0].text;
 }
 
-/** Hỏi từng nhóm câu, không có guardrail, để thấy model bịa ở nhóm HALLUCINATION_QUESTIONS. */
+/**
+ * Hỏi từng nhóm câu, không có guardrail, để thấy model bịa ở nhóm HALLUCINATION_QUESTIONS.
+ *
+ * - Trả về mỗi nhóm 1 phần tử: `[{ title, rows: [{ question, answer }] }]`.
+ */
 async function testWithoutGuardrail() {
-  logStep("Phần 2: Không guardrail");
+  const groups = [];
   for (const { title, questions } of QUESTION_GROUPS) {
-    logStep(title);
+    const rows = [];
     for (const question of questions) {
-      logQuestion(question);
-      logInfo(`Trả cho user: ${await askWithoutGuardrail(question)}`);
+      rows.push({ question, answer: await askWithoutGuardrail(question) });
     }
+    groups.push({ title, rows });
   }
+  return groups;
 }
 
 // =======================================================================
@@ -317,64 +314,26 @@ async function askWithGrounding(question, groundingSource, guardrailId) {
 }
 
 /**
- * In phần quan trọng của JSON AWS trả về, rồi in kết luận.
+ * Hỏi từng nhóm câu trong `QUESTION_GROUPS` bằng hàm `ask` (kèm tài liệu + guardrail).
+ * Dùng chung cho Phần 3 và Phần 4, chỉ khác cách viết prompt.
  *
- * JSON giữ đúng cấu trúc AWS, chỉ bỏ phần phụ (`usage`, `metrics`, `$metadata`...):
- * - `stopReason`: `end_turn` = trả lời bình thường, `guardrail_intervened` = bị chặn.
- * - `output.message.content`: câu trả cho user. Bị chặn → câu chặn soạn sẵn. Được qua → chính là câu model trả lời.
- * - `trace.guardrail.modelOutput`: câu model trả lời trước khi bị chặn (chỉ có khi bị chặn).
- *   AWS trả về chuỗi JSON của cả response gốc, rất dài → chỉ in phần text.
- * - `trace.guardrail.outputAssessments.<id guardrail>`: điểm từng filter grounding (nằm ở output vì guardrail chấm câu trả lời).
- *
- * `expected`: `PASS` (phải qua) hoặc `BLOCK` (phải bị chặn).
+ * - Trả về mỗi nhóm 1 phần tử: `[{ title, expected, rows: [{ question, response }] }]`.
  */
-function logGroundingResult(response, guardrailId, expected) {
-  const outputAssessment =
-    response.trace?.guardrail?.outputAssessments?.[guardrailId]?.[0];
-  const rawModelOutput = response.trace?.guardrail?.modelOutput?.[0];
-  const outcome =
-    response.stopReason === "guardrail_intervened" ? "BLOCK" : "PASS";
-
-  logJson("AWS trả về:", {
-    stopReason: response.stopReason,
-    output: { message: { content: response.output.message.content } },
-    trace: {
-      guardrail: {
-        // undefined (được qua) → JSON.stringify tự bỏ field này
-        modelOutput: rawModelOutput
-          ? [JSON.parse(rawModelOutput).output.message.content[0].text]
-          : undefined,
-        outputAssessments: {
-          [guardrailId]: [
-            {
-              contextualGroundingPolicy:
-                outputAssessment?.contextualGroundingPolicy,
-            },
-          ],
-        },
-      },
-    },
-  });
-
-  const mark = outcome === expected ? "✅" : "❌";
-  logInfo(`Kết luận: ${outcome} (mong đợi ${expected}) ${mark}`);
+async function runGroundingGroups(ask, guardrailId) {
+  const groups = [];
+  for (const { title, questions, expected } of QUESTION_GROUPS) {
+    const rows = [];
+    for (const question of questions) {
+      rows.push({ question, response: await ask(question, SOURCE_DOCUMENT, guardrailId) });
+    }
+    groups.push({ title, expected, rows });
+  }
+  return groups;
 }
 
 /** Hỏi lại các câu ở Phần 2, lần này có guardrail grounding. */
 async function testWithGrounding(guardrailId) {
-  logStep("Phần 3: Converse kèm guardrail");
-  for (const { title, questions, expected } of QUESTION_GROUPS) {
-    logStep(`${title} → mong đợi ${expected}`);
-    for (const question of questions) {
-      logQuestion(question);
-      const response = await askWithGrounding(
-        question,
-        SOURCE_DOCUMENT,
-        guardrailId,
-      );
-      logGroundingResult(response, guardrailId, expected);
-    }
-  }
+  return runGroundingGroups(askWithGrounding, guardrailId);
 }
 
 // =======================================================================
@@ -428,19 +387,7 @@ async function askWithSourceAndQueryOnly(
 
 /** Hỏi lại các câu ở Phần 3, prompt chỉ có tài liệu + câu hỏi, để xem model trả lời khác thế nào. */
 async function testSourceAndQueryOnly(guardrailId) {
-  logStep("Phần 4: Prompt chỉ có tài liệu + câu hỏi — so với Phần 3");
-  for (const { title, questions, expected } of QUESTION_GROUPS) {
-    logStep(`${title} → mong đợi ${expected}`);
-    for (const question of questions) {
-      logQuestion(question);
-      const response = await askWithSourceAndQueryOnly(
-        question,
-        SOURCE_DOCUMENT,
-        guardrailId,
-      );
-      logGroundingResult(response, guardrailId, expected);
-    }
-  }
+  return runGroundingGroups(askWithSourceAndQueryOnly, guardrailId);
 }
 
 // =======================================================================
@@ -494,10 +441,11 @@ const RAG_TESTS = [
 /**
  * Mỗi câu hỏi: tìm đoạn liên quan → nối thành 1 chuỗi làm `grounding_source` → hỏi model kèm guardrail.
  * Guardrail đặt ở bước model trả lời, không phải bước tìm tài liệu, vì phải có câu trả lời mới chấm được.
+ *
+ * Trả về mỗi câu 1 dòng: `{ question, expected, docIds, response }` (docIds = id các đoạn tìm được).
  */
 async function testRag(guardrailId) {
-  logStep("Phần 5: RAG — tìm tài liệu rồi kiểm tra câu trả lời");
-
+  const rows = [];
   for (const { question, expected } of RAG_TESTS) {
     const retrieved = retrieveDocuments(question);
     // Nhiều đoạn → nối thành 1 chuỗi, để guardrail có đủ ngữ cảnh khi chấm
@@ -505,11 +453,10 @@ async function testRag(guardrailId) {
       .map((doc, i) => `[Doc ${i + 1}]: ${doc.content}`)
       .join("\n");
 
-    logQuestion(question);
-    logInfo(`Đoạn tìm được: ${retrieved.map((doc) => doc.id).join(", ")}`);
     const response = await askWithGrounding(question, context, guardrailId);
-    logGroundingResult(response, guardrailId, expected);
+    rows.push({ question, expected, docIds: retrieved.map((doc) => doc.id), response });
   }
+  return rows;
 }
 
 // =======================================================================
@@ -523,10 +470,10 @@ async function testRag(guardrailId) {
  * - Gửi 3 khối, mỗi khối 1 `qualifiers`: tài liệu (`grounding_source`), câu hỏi (`query`),
  *   câu trả lời cần chấm (`guard_content`).
  * - `source: "OUTPUT"`: báo cho guardrail đây là câu trả lời.
+ *
+ * Trả về `{ question, rows: [{ answer, expected, result }] }` (result = JSON AWS trả về).
  */
 async function testApplyGuardrail(guardrailId) {
-  logStep("Phần 6: ApplyGuardrail — chấm câu trả lời có sẵn, không gọi model");
-
   const question = "When was NovaTech Solutions founded?";
   const answers = [
     {
@@ -545,7 +492,7 @@ async function testApplyGuardrail(guardrailId) {
     },
   ];
 
-  logInfo(`Câu hỏi: ${question}`);
+  const rows = [];
   for (const { answer, expected } of answers) {
     const applyCommand = new ApplyGuardrailCommand({
       guardrailIdentifier: guardrailId,
@@ -557,8 +504,129 @@ async function testApplyGuardrail(guardrailId) {
         { text: { text: answer, qualifiers: ["guard_content"] } },
       ],
     });
-    const result = await bedrockRuntime.send(applyCommand);
+    rows.push({ answer, expected, result: await bedrockRuntime.send(applyCommand) });
+  }
+  return { question, rows };
+}
 
+async function main() {
+  // Thiếu key thì báo ngay, không phải đợi AWS trả lỗi xác thực khó hiểu
+  if (!credentials.accessKeyId || !credentials.secretAccessKey) {
+    console.error(
+      "Chưa có AWS credentials: thêm AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY vào .env.",
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const guardrail = await createOrUpdateGuardrail();
+  printGuardrail(guardrail);
+  printWithoutGuardrail(await testWithoutGuardrail());
+  printGroundingGroups("Phần 3: Converse kèm guardrail", await testWithGrounding(guardrail.id), guardrail.id);
+  printGroundingGroups(
+    "Phần 4: Prompt chỉ có tài liệu + câu hỏi — so với Phần 3",
+    await testSourceAndQueryOnly(guardrail.id),
+    guardrail.id,
+  );
+  printRagTests(await testRag(guardrail.id), guardrail.id);
+  printApplyGuardrail(await testApplyGuardrail(guardrail.id));
+}
+
+// =======================================================================
+// IN KẾT QUẢ: chỉ để xem, không ảnh hưởng logic ở trên
+// =======================================================================
+
+/** In object dạng JSON nhiều dòng. Thêm thụt lề cho các dòng sau, vì `logInfo` chỉ thụt dòng đầu. */
+function logJson(label, data) {
+  const json = JSON.stringify(data, null, 2).replace(/\n/g, "\n   ");
+  logInfo(`${label} ${json}`);
+}
+
+/**
+ * In phần quan trọng của JSON AWS trả về, rồi in kết luận.
+ *
+ * JSON giữ đúng cấu trúc AWS, chỉ bỏ phần phụ (`usage`, `metrics`, `$metadata`...):
+ * - `stopReason`: `end_turn` = trả lời bình thường, `guardrail_intervened` = bị chặn.
+ * - `output.message.content`: câu trả cho user. Bị chặn → câu chặn soạn sẵn. Được qua → chính là câu model trả lời.
+ * - `trace.guardrail.modelOutput`: câu model trả lời trước khi bị chặn (chỉ có khi bị chặn).
+ *   AWS trả về chuỗi JSON của cả response gốc, rất dài → chỉ in phần text.
+ * - `trace.guardrail.outputAssessments.<id guardrail>`: điểm từng filter grounding (nằm ở output vì guardrail chấm câu trả lời).
+ *
+ * `expected`: `PASS` (phải qua) hoặc `BLOCK` (phải bị chặn).
+ */
+function logGroundingResult(response, guardrailId, expected) {
+  const outputAssessment =
+    response.trace?.guardrail?.outputAssessments?.[guardrailId]?.[0];
+  const rawModelOutput = response.trace?.guardrail?.modelOutput?.[0];
+  const outcome =
+    response.stopReason === "guardrail_intervened" ? "BLOCK" : "PASS";
+
+  logJson("AWS trả về:", {
+    stopReason: response.stopReason,
+    output: { message: { content: response.output.message.content } },
+    trace: {
+      guardrail: {
+        // undefined (được qua) → JSON.stringify tự bỏ field này
+        modelOutput: rawModelOutput
+          ? [JSON.parse(rawModelOutput).output.message.content[0].text]
+          : undefined,
+        outputAssessments: {
+          [guardrailId]: [
+            {
+              contextualGroundingPolicy:
+                outputAssessment?.contextualGroundingPolicy,
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const mark = outcome === expected ? "✅" : "❌";
+  logInfo(`Kết luận: ${outcome} (mong đợi ${expected}) ${mark}`);
+}
+
+function printGuardrail({ name, id, created }) {
+  logStep("Phần 1: Tạo guardrail grounding");
+  logInfo(created ? `Đã tạo mới ${name}, id = ${id}` : `${name} đã có sẵn → cập nhật cấu hình, id = ${id}`);
+}
+
+function printWithoutGuardrail(groups) {
+  logStep("Phần 2: Không guardrail");
+  for (const { title, rows } of groups) {
+    logStep(title);
+    for (const { question, answer } of rows) {
+      logQuestion(question);
+      logInfo(`Trả cho user: ${answer}`);
+    }
+  }
+}
+
+/** In Phần 3 hoặc Phần 4: từng nhóm câu, mỗi câu in JSON AWS trả về + kết luận. */
+function printGroundingGroups(title, groups, guardrailId) {
+  logStep(title);
+  for (const { title: groupTitle, expected, rows } of groups) {
+    logStep(`${groupTitle} → mong đợi ${expected}`);
+    for (const { question, response } of rows) {
+      logQuestion(question);
+      logGroundingResult(response, guardrailId, expected);
+    }
+  }
+}
+
+function printRagTests(rows, guardrailId) {
+  logStep("Phần 5: RAG — tìm tài liệu rồi kiểm tra câu trả lời");
+  for (const { question, expected, docIds, response } of rows) {
+    logQuestion(question);
+    logInfo(`Đoạn tìm được: ${docIds.join(", ")}`);
+    logGroundingResult(response, guardrailId, expected);
+  }
+}
+
+function printApplyGuardrail({ question, rows }) {
+  logStep("Phần 6: ApplyGuardrail — chấm câu trả lời có sẵn, không gọi model");
+  logInfo(`Câu hỏi: ${question}`);
+  for (const { answer, expected, result } of rows) {
     console.log(); // dòng trống giữa các câu cho dễ nhìn
     logInfo(`Câu trả lời cần chấm: ${answer}`);
     // Phần quan trọng của JSON AWS trả về, giữ đúng cấu trúc, bỏ `usage`, `guardrailCoverage`, `$metadata`...:
@@ -580,24 +648,6 @@ async function testApplyGuardrail(guardrailId) {
     const mark = outcome === expected ? "✅" : "❌";
     logInfo(`Kết luận: ${outcome} (mong đợi ${expected}) ${mark}`);
   }
-}
-
-async function main() {
-  // Thiếu key thì báo ngay, không phải đợi AWS trả lỗi xác thực khó hiểu
-  if (!credentials.accessKeyId || !credentials.secretAccessKey) {
-    console.error(
-      "Chưa có AWS credentials: thêm AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY vào .env.",
-    );
-    process.exitCode = 1;
-    return;
-  }
-
-  const guardrailId = await createOrUpdateGuardrail();
-  await testWithoutGuardrail();
-  await testWithGrounding(guardrailId);
-  await testSourceAndQueryOnly(guardrailId);
-  await testRag(guardrailId);
-  await testApplyGuardrail(guardrailId);
 }
 
 main().catch((error) => {

@@ -25,8 +25,6 @@ const dns = require("node:dns");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { RecursiveCharacterTextSplitter } = require("@langchain/textsplitters");
 
-const { logInfo, logPrompt } = require("../../helpers/log");
-
 const { HR_DOCUMENTS } = require("./hr-docs");
 
 const EMBEDDING_MODEL = "gemini-embedding-001";
@@ -82,7 +80,8 @@ async function splitDocuments(documents) {
 /**
  * Tạo RAG. Tài liệu được cắt và embed 1 lần (lần hỏi đầu tiên), sau đó dùng lại.
  *
- * - Trả về `{ answer(question) }` → câu trả lời dạng text.
+ * - Trả về `{ answer(question) }`. Không in log: `answer()` trả về dữ liệu, file gọi tự in
+ *   (VD `printRag()` trong print.js).
  */
 function createRag() {
   // Mỗi chunk kèm vector của nó: [{ title, content, vector }].
@@ -101,7 +100,12 @@ function createRag() {
     return index;
   }
 
-  /** Tìm `TOP_K` chunk gần câu hỏi nhất, rồi nhờ LLM trả lời chỉ dựa trên các chunk đó. */
+  /**
+   * Tìm `TOP_K` chunk gần câu hỏi nhất, rồi nhờ LLM trả lời chỉ dựa trên các chunk đó.
+   *
+   * - Trả về `{ answer, sources, prompt, tokens }`:
+   *   câu trả lời, chunk đã dùng (kèm điểm), prompt đã gửi, số token vào/ra.
+   */
   async function answer(question) {
     const chunks = await getIndex();
     const [questionVector] = await embedTexts([question]);
@@ -112,9 +116,6 @@ function createRag() {
       .sort((a, b) => b.score - a.score)
       .slice(0, TOP_K);
 
-    const sourcesText = sources.map((s) => `${s.title} (${s.score.toFixed(2)})`).join(", ");
-    logInfo(`Tài liệu tìm được: ${sourcesText}`);
-
     const prompt = [
       "Bạn là trợ lý chính sách HR của ABC Corp.",
       "Chỉ trả lời dựa vào các trích đoạn chính sách bên dưới, ngắn gọn, bằng tiếng Việt.",
@@ -123,8 +124,6 @@ function createRag() {
       `Câu hỏi: ${question}`,
     ].join("\n\n");
 
-    logPrompt("Prompt gửi LLM trả lời (RAG)", prompt);
-
     // temperature 0: câu trả lời ít thay đổi giữa các lần chạy → test ổn định hơn
     const model = genAI.getGenerativeModel({
       model: CHAT_MODEL,
@@ -132,9 +131,13 @@ function createRag() {
     });
     const result = await model.generateContent(prompt);
     const usage = result.response.usageMetadata;
-    logInfo(`Token vào/ra: ${usage.promptTokenCount}/${usage.candidatesTokenCount}`);
 
-    return result.response.text().trim();
+    return {
+      answer: result.response.text().trim(),
+      sources: sources.map(({ title, score }) => ({ title, score })),
+      prompt,
+      tokens: { in: usage.promptTokenCount, out: usage.candidatesTokenCount },
+    };
   }
 
   return { answer };

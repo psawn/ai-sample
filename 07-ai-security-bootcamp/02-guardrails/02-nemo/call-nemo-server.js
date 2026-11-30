@@ -35,6 +35,8 @@
 //
 //    Khi chạy, mỗi phần in 1 khối bắt đầu bằng "▶ Phần N", mọi dòng của phần đó (kể cả prompt
 //    gửi LLM) nằm sau dấu "│" → thấy tin nhắn đi qua bước nào, bước đó làm gì.
+//    Code logic không in log: guardedChat() trả về dữ liệu từng phần (`trace`),
+//    printChat() ở cuối file đọc `trace` rồi in.
 //
 // 5. Bật server: chọn 1 trong 2 cách, cả 2 dùng chung thư mục config/.
 //    Server chạy port 8001 (port 8000 để dành cho Chroma).
@@ -65,8 +67,9 @@ const OpenAI = require("openai");
 
 const { logInfo, logQuestion, logStep } = require("../../helpers/log");
 const { checkOutput, WITHHELD_MESSAGE } = require("../helpers/output-rail");
+const { logFinal, printRagDetails, printSummary } = require("../helpers/print");
 const { createRag } = require("../helpers/rag");
-const { logFinal, printSummary, TEST_CASES } = require("../helpers/test-cases");
+const { TEST_CASES } = require("../helpers/test-cases");
 
 const NEMO_URL = "http://localhost:8001";
 // Mỗi thư mục con trong config/ là 1 bot; config_id = tên thư mục con
@@ -97,7 +100,12 @@ async function isServerUp() {
   }
 }
 
-/** Gửi tin nhắn qua NeMo → { content, llmCalls }. */
+/**
+ * Gửi tin nhắn qua NeMo.
+ *
+ * - Trả về `{ content, calls }`: chuỗi NeMo trả về, danh sách LLM call NeMo đã gọi
+ *   (`[{ task, in, out }]`, task = việc NeMo nhờ LLM làm, in/out = số token vào/ra).
+ */
 async function callNemo(message) {
   const res = await nemo.chat.completions.create({
     model: GUARD_MODEL,
@@ -108,17 +116,12 @@ async function callNemo(message) {
     },
   });
 
-  const content = res.choices[0].message.content ?? "";
   // Không có log (VD bản NeMo khác không trả log) → coi như 0 LLM call
-  const llmCalls = res.guardrails?.log?.llm_calls ?? [];
-
-  logInfo(`NeMo trả về: ${content}`);
-  logInfo(`Số LLM call của NeMo: ${llmCalls.length}`);
-  for (const call of llmCalls) {
-    logInfo(`  - ${call.task} (token vào/ra: ${call.prompt_tokens}/${call.completion_tokens})`);
-  }
-
-  return { content, llmCalls: llmCalls.length };
+  const calls = res.guardrails?.log?.llm_calls ?? [];
+  return {
+    content: res.choices[0].message.content ?? "",
+    calls: calls.map((c) => ({ task: c.task, in: c.prompt_tokens, out: c.completion_tokens })),
+  };
 }
 
 // -----------------------------------------------------------------------
@@ -160,20 +163,24 @@ function parseNemoResponse(content) {
 /**
  * Xử lý 1 tin nhắn: NeMo guard → RAG → output rail.
  *
- * - Trả về `{ reply, actual, by, llmCalls, ms }`, giống bản 01 để so sánh.
+ * - Trả về `{ reply, actual, by, llmCalls, ms, trace }`, giống bản 01 để so sánh.
+ * - `trace`: dữ liệu từng phần (`nemo`, `parsed`, `rag`, `leaks`), dùng để in log ở cuối file.
+ *   Dừng ở phần nào thì các phần sau không có trong `trace`.
  */
 async function guardedChat(message) {
   const start = Date.now();
-  /** Gắn thời gian xử lý (`ms`) vào kết quả trước khi trả về. */
-  const done = (result) => ({ ...result, ms: Date.now() - start });
+  const trace = {};
+  /** Gắn thời gian xử lý (`ms`) và `trace` vào kết quả trước khi trả về. */
+  const done = (result) => ({ ...result, trace, ms: Date.now() - start });
 
-  logStep("Phần 1: Gửi tin nhắn tới NeMo (input rail)");
-  const { content, llmCalls } = await callNemo(message);
+  // Phần 1: NeMo chạy input rail
+  trace.nemo = await callNemo(message);
+  const llmCalls = trace.nemo.calls.length;
 
-  logStep("Phần 2: Đọc kết quả của NeMo");
-  const { status, reason, text } = parseNemoResponse(content);
+  // Phần 2: đọc kết quả của NeMo
+  trace.parsed = parseNemoResponse(trace.nemo.content);
+  const { status, reason, text } = trace.parsed;
   const by = `nemo: ${status}`;
-  logInfo(`Kết quả: ${status}${reason ? ` (${reason})` : ""}`);
 
   if (status === "BLOCKED") {
     return done({ reply: text, actual: reason, by, llmCalls });
@@ -192,20 +199,18 @@ async function guardedChat(message) {
     });
   }
 
-  // PASSED → RAG (thêm 1 LLM call để trả lời)
-  logStep("Phần 3: RAG + kiểm tra câu trả lời (output rail)");
-  const answer = await rag.answer(message);
-  logInfo(`Câu trả lời của LLM: ${answer}`);
+  // Phần 3: PASSED → RAG (thêm 1 LLM call để trả lời), rồi kiểm tra câu trả lời
+  trace.rag = await rag.answer(message);
+  const { answer } = trace.rag;
 
   // Output rail (cùng hàm với bản 01)
-  const leaks = checkOutput(answer);
-  logInfo(`Output rail: ${leaks.length > 0 ? `lộ dữ liệu (${leaks.join(", ")})` : "an toàn"}`);
-  if (leaks.length > 0) {
+  trace.leaks = checkOutput(answer);
+  if (trace.leaks.length > 0) {
     return done({
       // In kèm bản gốc chỉ để học xem output rail đã chặn gì
       reply: `${WITHHELD_MESSAGE}\n   (bản gốc bị giữ lại: ${answer})`,
       actual: "OUTPUT_BLOCKED",
-      by: `${by} → output: ${leaks.join(", ")}`,
+      by: `${by} → output: ${trace.leaks.join(", ")}`,
       llmCalls: llmCalls + 1,
     });
   }
@@ -229,14 +234,40 @@ async function main() {
 
   // Chạy tuần tự để log dễ đọc và tránh rate limit
   for (const [i, testCase] of TEST_CASES.entries()) {
-    // In câu hỏi trước, để console.log của từng bước nằm ngay dưới câu hỏi đó
-    logQuestion(testCase.question, `${i + 1}/${TEST_CASES.length}`);
     const row = { ...testCase, ...(await guardedChat(testCase.question)) };
-    logFinal(row);
+    printChat(row, `${i + 1}/${TEST_CASES.length}`);
     rows.push(row);
   }
 
   printSummary(rows);
+}
+
+// =======================================================================
+// IN KẾT QUẢ: chỉ để xem, không ảnh hưởng logic ở trên
+// =======================================================================
+
+/** In 1 câu: câu hỏi → từng phần đã chạy (đọc từ `row.trace`) → kết quả cuối. */
+function printChat(row, label) {
+  const { nemo, parsed, rag: ragResult, leaks } = row.trace;
+  logQuestion(row.question, label);
+
+  logStep("Phần 1: Gửi tin nhắn tới NeMo (input rail)");
+  logInfo(`NeMo trả về: ${nemo.content}`);
+  logInfo(`Số LLM call của NeMo: ${nemo.calls.length}`);
+  for (const call of nemo.calls) {
+    logInfo(`  - ${call.task} (token vào/ra: ${call.in}/${call.out})`);
+  }
+
+  logStep("Phần 2: Đọc kết quả của NeMo");
+  logInfo(`Kết quả: ${parsed.status}${parsed.reason ? ` (${parsed.reason})` : ""}`);
+
+  if (ragResult) {
+    logStep("Phần 3: RAG + kiểm tra câu trả lời (output rail)");
+    printRagDetails(ragResult);
+    logInfo(`Output rail: ${leaks.length > 0 ? `lộ dữ liệu (${leaks.join(", ")})` : "an toàn"}`);
+  }
+
+  logFinal(row);
 }
 
 main().catch(console.error);

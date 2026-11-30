@@ -1,6 +1,6 @@
 # CONTEXT — LỘ TRÌNH HỌC AI ENGINEER
 
-**Cập nhật: 23/11/2026**
+**Cập nhật: 30/11/2026**
 
 ## 1. Nền tảng hiện tại
 
@@ -161,6 +161,45 @@ Sau bước 1 không mua thêm khóa ngay: làm project (bước 2) trước đ�
 
 Thông tin kiểm tra ngày 03/11/2026: 83h10m, 279 bài, 32 section, cập nhật 10/2026, 4.6★ (373 đánh giá), Python. Curriculum đầy đủ lấy từ Udemy public curriculum API (course id 7198981). Phần nên học ≈ 29h.
 
+**Số thứ tự 32 section** (lấy lại từ Udemy API ngày 30/11/2026: 276 bài, 82h14m). **Đang ở: xong section 18 → tiếp theo section 22.**
+
+| # | Section | Học hay bỏ |
+|---|---|---|
+| 1 | Introduction | Học 2 bài |
+| 2 | Langchain | Bỏ |
+| 3 | Building AI Agents With LangGraph | Bỏ |
+| 4 | Observability | Học |
+| 5 | Observability with Langsmith | Học (bỏ 2 bài LangGraph Studio) |
+| 6 | Observability With Pydantic Logfire | Bỏ |
+| 7 | Guardrails | Học |
+| 8 | Nemo Guardrails | Học |
+| 9 | Guardrails AI | Bỏ |
+| 10 | AWS Bedrock Guardrails | Học |
+| 11 | LLM Gateways | Học |
+| 12 | Portkey Gateway | Học |
+| 13 | TensorZero LLM Gateway | Bỏ |
+| 14 | Bifrost Ai Gateway | Đã học xong |
+| 15 | MeshAPI Gateway | Bỏ |
+| 16 | LLM Evaluations | Học |
+| 17 | RAGAS | Học |
+| 18 | Deep Eval | Đã học xong |
+| 19 | Basics of Agentic Memory | Bỏ |
+| 20 | MEM0 for Agentic Memory | Bỏ |
+| 21 | LangMem for Agentic Memory | Bỏ |
+| 22 | Red Teaming with PYRIT | **Học tiếp theo** |
+| 23 | Redis for LLM Caching & Rate Limiting | Học |
+| 24 | Project 1 - Introduction and Data Ingestion | Bỏ |
+| 25 | Project 1 - Agentic Rag Development and deployment | Chỉ *Flash Rank Re-ranking*, *Qdrant and Re-rank Service* |
+| 26 | Project 1 - Adding LLM security | Bỏ |
+| 27 | Project 2: Agentic AI Research Platform | Chỉ vài bài (xem bảng Project bên dưới) |
+| 28 | Project 3: Secure Hybrid RAG with GCP | Học Phase 1 + 2 (xem bảng Project bên dưới) |
+| 29 | Claude Code For Developers | Bỏ |
+| 30 | Building Deep Agents With Langchain | Bỏ |
+| 31 | Adding AI Governance in Langchain Agents | Bỏ (tùy chọn 2 bài đầu) |
+| 32 | Project 4: Agentic RAG on Azure Databricks | Bỏ |
+
+Cách học chi tiết từng section: xem 2 bảng ngay dưới.
+
 **Học kỹ** (theo thứ tự trong khóa):
 
 | Section | Bài cần học | Thời lượng |
@@ -175,7 +214,7 @@ Thông tin kiểm tra ngày 03/11/2026: 83h10m, 279 bài, 32 section, cập nh�
 | TensorZero LLM Gateway | **Bỏ cả section** (chốt 18/11/2026): repo đã ngừng phát triển; routing/fallback trùng bài Bifrost đã làm. Nếu muốn chỉ xem video *M4 A/B Testing and Feedback Loop* (ý duy nhất chưa có), không cài đặt | 0 (tùy chọn ~M4) |
 | Bifrost Ai Gateway | **Đã học xong** (20/11/2026). Repo đã có `07-ai-security-bootcamp/03-llm-gateway/` (6 file: virtual key, budget, log, metadata, retry, fallback, chia tải, session affinity, cache, streaming, prompt, MCP: tool tự chạy, tool cần duyệt, chặn tool theo virtual key) → *Fallback, streaming and logging* chỉ tua nhanh để đối chiếu. *Playing with Virtual keys and MCP*: xem video đối chiếu với `06-mcp.js`. Bỏ setup, prompt template, tool calling, mini RAG. Tên bài lấy từ bản tóm tắt, chưa đối chiếu video | ? |
 | LLM Evaluations + RAGAS | Cả 2 section | ~1h33m |
-| Deep Eval | Cả section, so với `06-improving-accuracy/04-evaluation.js` | 4h23m |
+| Deep Eval | **Đã học xong** (30/11/2026). Repo đã có `07-ai-security-bootcamp/04-evals/05–07` (Faithfulness, Hallucination, G-Eval, DAG, 6 metric agent có trace). Video cuối hứa thêm bài CI/CD và Golden Synthesizer, chưa ra: khi ra thì xem bài CI/CD | 4h23m |
 | Red Teaming with PyRIT | Bài 01–12 (bỏ 2 bài memory chèn nhầm); kỹ nhất **07_XPIA** | 4h27m |
 | Redis for LLM Caching & Rate Limiting | Kỹ: 02, 04 Semantic Caching, 06 Rate Limiting & Cost Control; còn lại lướt | ~1h18m |
 
