@@ -71,7 +71,7 @@ const { OpenAIModel } = require("deepeval/models");
 const { LLMTestCase, SingleTurnParams } = require("deepeval/test-case");
 
 const { isDailyLimit, withRetry } = require("../helpers/groq-retry"); // Groq báo 429 vì quá token/phút → chờ rồi gọi lại
-const { logInfo, logStep } = require("../helpers/log");
+const { logBlock, logInfo, logStep } = require("../helpers/log");
 
 // ===== JUDGE =====
 
@@ -252,7 +252,7 @@ async function main() {
     logInfo(`Lý do: ${emailMetric.reason}`);
     // Trace: các node đã đi qua, LLM chọn đáp án gì ở mỗi node → đọc khi điểm lạ.
     // Trace chứa cả body email → đừng in khi chấm email thật của khách hàng.
-    console.log(emailMetric.verboseLogs);
+    logBlock("Trace: các node đã đi qua (verboseLogs)", emailMetric.verboseLogs);
   }
 }
 

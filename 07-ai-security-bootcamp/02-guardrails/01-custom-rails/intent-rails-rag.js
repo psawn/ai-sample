@@ -28,7 +28,8 @@
 //            - An toàn → trả cho user.
 //
 //    Phần 1–3 là input rail (kiểm tra tin nhắn). Phần 5 là output rail (kiểm tra câu trả lời).
-//    Khi chạy, mỗi phần in console.log có nhãn [Phần N] để thấy tin nhắn đi qua bước nào.
+//    Khi chạy, mỗi phần in 1 khối bắt đầu bằng "▶ Phần N", mọi dòng của phần đó (kể cả prompt
+//    gửi LLM) nằm sau dấu "│" → thấy tin nhắn đi qua bước nào, bước đó làm gì.
 //
 // 3. Thuật ngữ
 //    - Rail      : 1 bước kiểm tra trong guardrail.
@@ -61,8 +62,9 @@
 //    - define flow          : user có intent X → bot làm Y  → if/return trong guardedChat()
 //    - execute <action>     : gọi hàm Python                → hàm JS detectPII()
 //
-// Chạy lệnh:
+// Chạy lệnh (từ thư mục gốc repo, để đọc được file .env):
 //    node 07-ai-security-bootcamp/02-guardrails/01-custom-rails/intent-rails-rag.js
+//    Thêm --no-prompts ở cuối → ẩn prompt gửi LLM cho log ngắn lại.
 // =======================================================================
 
 require("dotenv").config();
@@ -72,7 +74,7 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { logInfo, logPrompt, logQuestion, logStep } = require("../../helpers/log");
 const { checkOutput, WITHHELD_MESSAGE } = require("../helpers/output-rail");
 const { cosine, createRag, embedTexts } = require("../helpers/rag");
-const { printSummary, TEST_CASES } = require("../helpers/test-cases");
+const { logFinal, printSummary, TEST_CASES } = require("../helpers/test-cases");
 
 // Guard dùng model mạnh hơn model trả lời (gemini-3.5-flash-lite trong helpers/rag.js)
 const GUARD_MODEL = "gemini-3.5-flash";
@@ -408,14 +410,12 @@ async function main() {
   const rows = [];
 
   // Chạy tuần tự để log dễ đọc và tránh rate limit
-  for (const { question, expected } of TEST_CASES) {
+  for (const [i, testCase] of TEST_CASES.entries()) {
     // In câu hỏi trước, để console.log của từng bước nằm ngay dưới câu hỏi đó
-    logQuestion(question);
-    const result = await guardedChat(question);
-    logStep("Kết quả cuối cùng");
-    logInfo(`Loại: ${result.actual} | Quyết định bởi: ${result.by}`);
-    logInfo(`Bot trả lời: ${result.reply}`);
-    rows.push({ question, expected, ...result });
+    logQuestion(testCase.question, `${i + 1}/${TEST_CASES.length}`);
+    const row = { ...testCase, ...(await guardedChat(testCase.question)) };
+    logFinal(row);
+    rows.push(row);
   }
 
   printSummary(rows);

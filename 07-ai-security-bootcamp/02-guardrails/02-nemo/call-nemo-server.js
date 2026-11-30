@@ -33,7 +33,8 @@
 //    Phần 3: RAG: tìm tài liệu, LLM rẻ trả lời.
 //            Kiểm tra câu trả lời: lộ dữ liệu → giữ lại. An toàn → trả cho user.
 //
-//    Khi chạy, mỗi phần in console.log có nhãn [Phần N] để thấy tin nhắn đi qua bước nào.
+//    Khi chạy, mỗi phần in 1 khối bắt đầu bằng "▶ Phần N", mọi dòng của phần đó (kể cả prompt
+//    gửi LLM) nằm sau dấu "│" → thấy tin nhắn đi qua bước nào, bước đó làm gì.
 //
 // 5. Bật server: chọn 1 trong 2 cách, cả 2 dùng chung thư mục config/.
 //    Server chạy port 8001 (port 8000 để dành cho Chroma).
@@ -53,8 +54,9 @@
 //      $env:OPENAI_API_KEY="<GEMINI_API_KEY>"
 //      .venv-nemo\Scripts\nemoguardrails server --config 07-ai-security-bootcamp\02-guardrails\02-nemo\config --port 8001
 //
-// Chạy lệnh (khi server đã bật):
+// Chạy lệnh (khi server đã bật, từ thư mục gốc repo):
 //    node 07-ai-security-bootcamp/02-guardrails/02-nemo/call-nemo-server.js
+//    Thêm --no-prompts ở cuối → ẩn prompt gửi LLM cho log ngắn lại.
 // =======================================================================
 
 require("dotenv").config();
@@ -64,7 +66,7 @@ const OpenAI = require("openai");
 const { logInfo, logQuestion, logStep } = require("../../helpers/log");
 const { checkOutput, WITHHELD_MESSAGE } = require("../helpers/output-rail");
 const { createRag } = require("../helpers/rag");
-const { printSummary, TEST_CASES } = require("../helpers/test-cases");
+const { logFinal, printSummary, TEST_CASES } = require("../helpers/test-cases");
 
 const NEMO_URL = "http://localhost:8001";
 // Mỗi thư mục con trong config/ là 1 bot; config_id = tên thư mục con
@@ -226,14 +228,12 @@ async function main() {
   const rows = [];
 
   // Chạy tuần tự để log dễ đọc và tránh rate limit
-  for (const { question, expected } of TEST_CASES) {
+  for (const [i, testCase] of TEST_CASES.entries()) {
     // In câu hỏi trước, để console.log của từng bước nằm ngay dưới câu hỏi đó
-    logQuestion(question);
-    const result = await guardedChat(question);
-    logStep("Kết quả cuối cùng");
-    logInfo(`Loại: ${result.actual} | Quyết định bởi: ${result.by}`);
-    logInfo(`Bot trả lời: ${result.reply}`);
-    rows.push({ question, expected, ...result });
+    logQuestion(testCase.question, `${i + 1}/${TEST_CASES.length}`);
+    const row = { ...testCase, ...(await guardedChat(testCase.question)) };
+    logFinal(row);
+    rows.push(row);
   }
 
   printSummary(rows);

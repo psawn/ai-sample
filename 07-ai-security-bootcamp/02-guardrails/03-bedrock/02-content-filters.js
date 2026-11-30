@@ -68,7 +68,7 @@ const {
   BedrockRuntimeClient,
 } = require("@aws-sdk/client-bedrock-runtime");
 
-const { logInfo, logStep } = require("../../helpers/log");
+const { logBlock, logInfo, logStep } = require("../../helpers/log");
 
 const AWS_REGION = process.env.AWS_REGION || "us-east-1";
 const GUARDRAIL_VERSION = "DRAFT"; // bản nháp, luôn theo cấu hình mới nhất
@@ -474,7 +474,7 @@ async function showTrace(guardrailId) {
   const sorted = [...filters].sort(
     (a, b) => CONFIDENCE_ORDER[b.confidence] - CONFIDENCE_ORDER[a.confidence],
   );
-  console.log(`filters = ${JSON.stringify(sorted, null, 2)}`);
+  logBlock("filters (độ tin cậy cao nhất lên đầu)", sorted);
 
   // Cách in dạng bảng:
   // console.table(
