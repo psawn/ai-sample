@@ -143,7 +143,7 @@ const VERSIONS = ["strict", "loose"];
 
 // ===== CHẠY =====
 
-/** Gộp nhiều dòng thành 1 dòng, vì `logInfo` chỉ thụt lề dòng đầu. */
+/** Gộp nhiều dòng thành 1 dòng, để mỗi câu trả lời / lý do chấm chỉ chiếm 1 dòng log. */
 function toOneLine(text) {
   return text.replace(/\s+/g, " ").trim();
 }

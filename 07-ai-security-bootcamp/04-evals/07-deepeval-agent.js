@@ -7,7 +7,7 @@
 //      Plan (nghĩ cần làm gì) → Tool call (gọi tool kèm tham số) → Observation (kết quả tool) → Answer
 //
 // 2. 6 metric chia 2 nhóm:
-//    Nhóm 1: chấm 1 lần gọi tool. Dùng LLMTestCase như file 05, thêm danh sách tool đã gọi (`toolsCalled`).
+//    Nhóm 1: chấm 1 lần gọi tool. Test case thường (LLMTestCase: câu hỏi + câu trả lời), thêm danh sách tool đã gọi (`toolsCalled`).
 //      - ToolCorrectness:     chọn đúng tool không? Code so tên với danh sách tool mong đợi, không gọi LLM.
 //      - ArgumentCorrectness: tham số có hợp với câu hỏi không? Judge chấm, không cần đáp án chuẩn.
 //    Nhóm 2: chấm cả đường đi (trace). Phải bật tracing (ghi lại từng bước agent làm):
@@ -50,9 +50,10 @@
 //        Plan adherence    0–1         0.5–1      ← làm đúng kế hoạch, dù kế hoạch tệ → vẫn cao
 //        Step efficiency   0–1         0          ← bắt được tool gọi thừa
 //        Task completion   0.95–1      0.95       ← kết quả cuối đúng
-//    - Không tính câu B200 (lý do ở mục 7).
-//    - Bản `wasteful` chấm bằng judge nhỏ hơn `openai/gpt-oss-20b`, vì judge `openai/gpt-oss-120b` đã hết token/ngày.
 //    → Chỉ chấm kết quả cuối (Task completion) thì không thấy agent đi vòng vo.
+//    - Không tính câu B200: đơn quá hạn, agent từ chối đúng nhưng metric vẫn chấm ≈ 0 (giải thích ở mục 7).
+//    - Cột `wasteful` chấm bằng judge nhỏ hơn (`openai/gpt-oss-20b`), vì lúc đó `openai/gpt-oss-120b` đã hết token/ngày.
+//      Code hiện dùng `openai/gpt-oss-120b` cho cả 2 bản.
 //
 // 7. Điểm thấp chưa chắc agent sai → đọc lý do trước khi tin điểm:
 //    - Task completion chỉ biết user muốn gì, không biết chính sách đổi trả.
@@ -281,7 +282,7 @@ const POLICY = `Return policy:
 // - Không có kế hoạch thì PlanQuality, PlanAdherence không báo lỗi mà cho luôn 1 điểm (ĐẠT).
 //   VD lý do chỉ ghi "no plans to evaluate" → không đọc lý do thì tưởng agent lập kế hoạch tốt.
 // Cách viết:
-// - Mở đầu bằng "My plan is:". Prompt tách kế hoạch của DeepEval lấy đúng cụm này làm ví dụ → judge dễ nhận ra.
+// - Mở đầu bằng "My plan is:". Prompt DeepEval dùng để tìm kế hoạch trong trace có ví dụ mở đầu bằng đúng cụm này → judge dễ nhận ra.
 // - Viết ngay trong lần trả lời đầu, cùng lúc gọi tool.
 //   VD tách ra 1 lần gọi LLM riêng chỉ để viết kế hoạch → StepEfficiency chê lần gọi đó là bước thừa.
 const PLAN_RULE =
@@ -350,7 +351,7 @@ const runAgent = observe({
     const toolsCalled = [];
     let answer = `Stopped after ${MAX_STEPS} steps.`;
 
-    // 1 bước nghĩ của vòng ReAct: LLM đọc lịch sử chat, rồi viết kế hoạch / gọi tool / trả lời.
+    // 1 bước nghĩ của agent: LLM đọc lịch sử chat, rồi viết kế hoạch / gọi tool / trả lời.
     // - Không truyền lịch sử vào hàm, mà đọc từ biến `messages` bên ngoài.
     //   Lý do: tham số hàm thành input của span → truyền vào thì cả lịch sử lặp lại ở mọi bước, trace phình to.
     // - Span chỉ trả về chữ + tool muốn gọi cho gọn. Message đầy đủ (vòng lặp bên dưới cần) để ở biến `lastMessage`.

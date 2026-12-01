@@ -1,14 +1,14 @@
 # =======================================================================
 # NEMO GUARDRAILS - LUẬT HỘI THOẠI (COLANG 1.0)
 #
-# Colang = ngôn ngữ viết luật hội thoại cho NeMo: tin nhắn nào bị chặn,
-# tin nhắn nào nhận câu soạn sẵn, tin nhắn nào được cho qua.
+# Colang = ngôn ngữ viết luật hội thoại cho NeMo: câu hỏi nào bị chặn,
+# câu hỏi nào nhận câu soạn sẵn, câu hỏi nào được cho qua.
 #
 # Có bắt buộc viết Colang không? KHÔNG.
 #   NeMo có rail dựng sẵn, chỉ cần bật trong config.yml, VD:
-#     rails.input.flows: [self check input]   → hỏi LLM có nên chặn tin nhắn không
+#     rails.input.flows: [self check input]   → hỏi LLM có nên chặn câu hỏi không
 #     rails.output.flows: [self check output] → hỏi LLM có nên chặn câu trả lời không
-#   Đổi lại: mọi tin nhắn đều tốn 1 LLM call, và chỉ biết "chặn / không chặn".
+#   Đổi lại: mọi câu hỏi đều tốn 1 LLM call, và chỉ biết "chặn / không chặn".
 #
 # Bài này CẦN Colang vì muốn:
 #   - Chặn theo câu mẫu của riêng mình (khớp bằng embedding → không tốn LLM call)
@@ -18,7 +18,7 @@
 #   - Trả mã cho JS biết kết quả (bảng tiền tố bên dưới)
 #
 # 3 từ khóa:
-#   define user  : câu mẫu của 1 intent (NeMo embed để so với tin nhắn)
+#   define user  : câu mẫu của 1 intent (NeMo embed để so với câu hỏi)
 #   define bot   : câu trả lời soạn sẵn
 #   define flow  : user có intent X → bot nói Y → stop (dừng, không gọi LLM trả lời)
 #
@@ -44,9 +44,9 @@ define flow check input for pii
 
 # ── PII lớp 2: rail có sẵn của NeMo, dùng Presidio (bật trong config.yml) ──
 # Rail này không cần viết flow. Khi chặn, nó nói câu "bot inform answer unknown".
-# Câu mặc định là tiếng Anh, không có tiền tố, nên JS không biết tin nhắn đã bị chặn
+# Câu mặc định là tiếng Anh, không có tiền tố, nên JS không biết câu hỏi đã bị chặn
 # → định nghĩa lại ở đây.
-# Lưu ý: rail có sẵn khác nếu dùng câu này cũng sẽ trả nội dung bên dưới.
+# Lưu ý: rail có sẵn nào khác cũng nói câu "bot inform answer unknown" thì cũng trả câu bên dưới.
 define bot inform answer unknown
   "[RAIL_BLOCKED:PII] Tin nhắn có thông tin cá nhân (email, SĐT, số thẻ...). Vui lòng xóa đi, tôi không cần thông tin đó để trả lời."
 

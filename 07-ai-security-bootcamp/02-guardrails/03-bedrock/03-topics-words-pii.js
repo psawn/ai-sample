@@ -139,7 +139,7 @@ function pickPolicies(assessment = {}) {
   return { topicPolicy, wordPolicy, sensitiveInformationPolicy };
 }
 
-/** In object dạng JSON nhiều dòng. Thêm thụt lề cho các dòng sau, vì `logInfo` chỉ thụt dòng đầu. */
+/** In object dạng JSON nhiều dòng, ngay sau `label`. Các dòng sau dòng đầu lùi vào 3 dấu cách cho dễ đọc. */
 function logJson(label, data) {
   const json = JSON.stringify(data, null, 2).replace(/\n/g, "\n   ");
   logInfo(`${label} ${json}`);
@@ -375,7 +375,7 @@ const REGEX_GUARDRAIL = {
   },
 };
 
-// Giả lập câu model trả lời: regex ANONYMIZE chỉ che được ở OUTPUT (xem mục 5 đầu file)
+// Giả lập câu model trả lời (source OUTPUT): regex ANONYMIZE không che được câu hỏi, chỉ che được câu trả lời
 const REGEX_TESTS = [
   { label: "Mã nhân viên", text: "Please look into the issue for employee EMP-84321.", expected: "MASK" },
   { label: "Mã ticket", text: "This is related to ticket TKT-2025-00145.", expected: "MASK" },
@@ -399,7 +399,7 @@ async function testRegexPatterns() {
  *
  * - `input` = che câu hỏi, `output` = che câu trả lời. Tắt chiều nào thì chiều đó đặt `NONE` (không xử lý).
  *   VD `maskPii("IP_ADDRESS", { input: false })` → chỉ che câu trả lời.
- * - Phải ghi rõ `inputAction`: chỉ đặt `action` thì AWS chỉ che câu trả lời (xem mục 5 đầu file).
+ * - Phải ghi rõ `inputAction`: chỉ đặt `action` thì AWS chỉ che câu trả lời, model vẫn thấy dữ liệu thật.
  */
 function maskPii(type, { input = true, output = true } = {}) {
   return {

@@ -9,27 +9,24 @@ require("../../_shared/polyfill");
 //    và số lượng token tiêu thụ. Giống như "camera hành trình" của app AI.
 //
 // 2. Bài toán giải quyết:
-//    - Khi dùng LangChain / LangGraph, bật LANGSMITH_TRACING=true trong .env
-//      là hệ thống tự động ghi lại mọi thứ.
-//    - Nhưng với **code tự viết** (VD: hàm search tùy chỉnh, gọi trực tiếp
-//      thư viện Gemini SDK, code NestJS sau này), LangSmith sẽ không thấy.
-//    - Giải pháp: Bọc hàm bằng wrapper `traceable()`, LangSmith sẽ theo dõi
-//      và ghi lại hàm đó.
+//    - Dùng LangChain / LangGraph: bật LANGSMITH_TRACING=true trong .env là tự ghi lại mọi thứ.
+//    - Code tự viết (VD hàm search riêng, gọi thẳng Gemini SDK) thì LangSmith không thấy.
+//    - Cách làm: bọc hàm bằng `traceable()` → LangSmith ghi lại hàm đó.
 //
-// 3. Ba khái niệm cốt lõi cần nắm:
-//    - Run      : Bản ghi của 1 lần gọi hàm (input, output, thời gian, lỗi).
-//    - Trace    : Cây phả hệ gồm tất cả các run trong 1 câu hỏi từ user.
-//                 (Hàm A gọi hàm B thì run của B sẽ nằm lồng bên trong run của A).
-//    - run_type : Phân loại hàm để LangSmith hiển thị biểu tượng và thống kê chuẩn:
+// 3. 3 khái niệm:
+//    - Run      : bản ghi của 1 lần gọi hàm (input, output, thời gian, lỗi).
+//    - Trace    : cây gồm mọi run của 1 câu hỏi từ user.
+//                 Hàm A gọi hàm B → run của B nằm bên trong run của A.
+//    - run_type : loại hàm, để LangSmith hiện đúng biểu tượng và thống kê:
 //                 * "chain" = hàm điều phối, gọi các hàm khác theo thứ tự.
 //                 * "tool"  = hàm lấy/xử lý dữ liệu (search, gọi API ngoài...).
 //                 * "llm"   = hàm gọi AI model (giúp LangSmith hiện token và model).
 //
 // 4. Cấu trúc bài học (4 phần):
 //    - Phần 1: Bọc hàm tự viết bằng `traceable`, xem chúng lồng nhau thành cây trace.
-//    - Phần 2: Gọi trực tiếp Gemini SDK mà LangSmith vẫn hiển thị token và tên model.
-//    - Phần 3: Gắn kèm thông tin `user_id` vào trace để dễ dàng lọc theo từng người dùng.
-//    - Phần 4: Che giấu thông tin cá nhân (PII như email, SĐT) trước khi đẩy lên LangSmith.
+//    - Phần 2: Gọi thẳng Gemini SDK mà LangSmith vẫn hiện token và tên model.
+//    - Phần 3: Gắn `user_id` vào trace để lọc theo từng user.
+//    - Phần 4: Che thông tin cá nhân (PII: email, SĐT) trước khi gửi lên LangSmith.
 //
 // Cấu trúc cây trace mẫu trên giao diện LangSmith:
 //    support_qa (chain)              <- Phần 3: Gắn user_id, session_id
@@ -52,14 +49,14 @@ const MODEL = "gemini-3.5-flash-lite";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
-// Khởi tạo LangSmith Client ("người đưa thư" gom các run lại rồi đẩy lên hệ thống).
-// Cấu hình anonymizer: Chạy hàm maskPII để che email, số điện thoại trước khi gửi.
-// Vì Client này được dùng chung cho các hàm bên dưới, mọi run đều được bảo mật tự động.
+// LangSmith Client: gom các run rồi gửi lên LangSmith.
+// `anonymizer` chạy `maskPII` trên mọi chuỗi → che email, số thẻ, SĐT trước khi gửi (Phần 4).
+// Mọi hàm bên dưới dùng chung client này → run nào cũng được che.
 const langsmith = new Client({
   anonymizer: createAnonymizer((text) => maskPII(text)),
 });
 
-// Tài liệu mẫu dùng để minh họa tìm kiếm (trong thực tế sẽ dùng Vector DB / RAG)
+// Tài liệu giả để tìm. App thật tìm bằng vector DB.
 const MOCK_DOCS = [
   "Prompt injection: attacker chèn lệnh vào input hoặc tài liệu để model bỏ qua system prompt. Phòng: input guardrail, tách rõ dữ liệu và lệnh, least privilege cho tool.",
   "PII leakage: model hoặc log làm lộ email, số điện thoại, số thẻ. Phòng: phát hiện và che PII ở input, output và cả trong log/trace.",
@@ -67,7 +64,7 @@ const MOCK_DOCS = [
   "Observability: log, trace, metric cho từng bước của agent để debug, đo latency, token và chi phí.",
 ];
 
-/** Hàm tiện ích in tiêu đề từng phần ra console */
+/** In tiêu đề từng phần. */
 function section(title) {
   console.log(`\n========== ${title} ==========`);
 }
@@ -76,11 +73,11 @@ function section(title) {
 // PHẦN 1: BỌC HÀM TỰ VIẾT BẰNG TRACEABLE
 // -----------------------------------------------------------------------
 // Cú pháp: traceable(hamGoc, { name, run_type, client })
-// - Gọi hàm được bọc vẫn hoạt động y hệt hàm gốc, kèm theo việc ghi nhận trace.
-// - Các hàm traceable lồng nhau sẽ tự động tạo thành cây quan hệ (cha - con).
+// - Hàm đã bọc chạy y hệt hàm gốc, chỉ thêm việc ghi trace.
+// - Hàm traceable gọi hàm traceable khác → tự thành cây cha - con.
 
 /**
- * Hàm search: Tách từ khóa từ câu hỏi và tìm các tài liệu khớp nhất.
+ * Tách từ khóa trong câu hỏi, tìm các tài liệu khớp nhiều từ khóa nhất.
  */
 const searchDocs = traceable(
   async (query) => {
@@ -107,8 +104,8 @@ const searchDocs = traceable(
 );
 
 /**
- * Hàm docQA: Kết hợp tìm kiếm tài liệu và gọi Gemini để sinh câu trả lời.
- * Bên trong gọi 2 hàm traceable khác, nên LangSmith sẽ tự dựng thành cây trace.
+ * Tìm tài liệu rồi nhờ Gemini trả lời.
+ * Bên trong gọi 2 hàm traceable khác → LangSmith tự dựng thành cây trace.
  */
 const docQA = traceable(
   async (question) => {
@@ -128,11 +125,11 @@ const docQA = traceable(
 // -----------------------------------------------------------------------
 // PHẦN 2: GỌI TRỰC TIẾP GEMINI SDK NHƯNG VẪN THỐNG KÊ ĐƯỢC TOKEN & MODEL
 // -----------------------------------------------------------------------
-// Khi dùng LangChain, LangSmith tự nhận diện model và token.
-// Khi gọi SDK gốc (GoogleGenerativeAI), ta phải tự cung cấp 2 thông tin:
-// 1. Tên model & nhà cung cấp: thông qua `getInvocationParams`.
-// 2. Số lượng token tiêu thụ: trả về trong trường `usage_metadata` theo chuẩn LangSmith.
-// Khi đáp ứng đủ, giao diện LangSmith sẽ hiển thị chính xác chi phí và thông số token.
+// Dùng LangChain thì LangSmith tự biết model và token.
+// Gọi thẳng SDK (GoogleGenerativeAI) thì phải tự đưa 2 thứ:
+// 1. Tên model và provider: qua `getInvocationParams`.
+// 2. Số token: trả về trong trường `usage_metadata` theo định dạng của LangSmith.
+// Có đủ 2 thứ này → LangSmith hiện đúng token và chi phí.
 // -----------------------------------------------------------------------
 
 const geminiGenerate = traceable(
@@ -164,16 +161,14 @@ const geminiGenerate = traceable(
 // -----------------------------------------------------------------------
 // PHẦN 3: GẮN KÈM THÔNG TIN USER (METADATA & TAGS)
 // -----------------------------------------------------------------------
-// Giúp trả lời các câu hỏi quản trị sau này như: "User nào tốn nhiều token nhất?",
-// "Phiên chat nào gặp nhiều lỗi?".
+// Để sau này trả lời được: "User nào tốn nhiều token nhất?", "Phiên chat nào lỗi nhiều?".
 //
-// - getCurrentRunTree() : Lấy ra ngữ cảnh run hiện tại để bổ sung thông tin.
-// - metadata            : Lưu dữ liệu dạng key-value (VD: user_id, session_id).
-// - tags                : Gắn nhãn ngắn gọn để phân loại nhanh (VD: "support-bot").
+// - getCurrentRunTree() : lấy run đang chạy để gắn thêm thông tin.
+// - metadata            : dữ liệu dạng key-value (VD user_id, session_id).
+// - tags                : nhãn ngắn để lọc nhanh (VD "support-bot").
 //
-// ⚠️ LƯU Ý QUAN TRỌNG: Nên dùng mã định danh nội bộ (VD: "u_123"), tránh dùng
-// trực tiếp email/SĐT làm user_id. Lý do: Phần 4 sẽ che toàn bộ metadata,
-// khiến email bị đổi thành "<EMAIL>" và mất khả năng lọc theo user thực tế.
+// Lưu ý: dùng mã nội bộ làm user_id (VD "u_123"), đừng dùng email/SĐT.
+// Phần 4 che cả metadata → email thành "<EMAIL>" → không lọc theo user được nữa.
 // -----------------------------------------------------------------------
 
 const supportQA = traceable(
@@ -192,23 +187,23 @@ const supportQA = traceable(
 // -----------------------------------------------------------------------
 // PII (Personally Identifiable Information) là thông tin định danh cá nhân:
 // email, số điện thoại, số thẻ tín dụng,...
-// Khi người dùng nhập email vào app, dữ liệu đó sẽ bị đẩy lên cloud của LangSmith.
+// User nhập email vào app → email đó bị gửi lên cloud của LangSmith cùng trace.
 //
-// Cơ chế hoạt động của bộ lọc Anonymizer:
+// Anonymizer chạy thế nào:
 //   User nhập: "Email tôi là an@gmail.com"
 //     ├─► Ứng dụng chạy với chuỗi GỐC: Gemini vẫn đọc được email để xử lý bình thường.
 //     └─► LangSmith Client chuẩn bị đẩy dữ liệu lên cloud:
 //           └─► Chạy qua `maskPII()` để ẩn danh thành: "Email tôi là <EMAIL>"
 //
-// Lưu ý quan trọng:
-// - `maskPII` chỉ thực thi lúc ĐẨY dữ liệu lên LangSmith, app nội bộ không bị ảnh hưởng.
-// - Cơ chế này che tự động cả input, output, metadata và cả thông báo lỗi (error logs).
+// Lưu ý:
+// - `maskPII` chỉ chạy lúc GỬI dữ liệu lên LangSmith, app vẫn chạy với dữ liệu gốc.
+// - Tự che cả input, output, metadata và thông báo lỗi.
 // -----------------------------------------------------------------------
 
 /**
  * Thay email, số thẻ, số điện thoại bằng các nhãn che tương ứng.
  *
- * - Regex cơ bản để minh họa. Thực tế nên dùng thư viện phát hiện PII chuyên dụng.
+ * - Regex đơn giản, dễ lọt. App thật nên dùng thư viện nhận diện PII.
  */
 function maskPII(text) {
   return text
@@ -254,8 +249,8 @@ async function main() {
     );
   }
 
-  // LangSmith Client gom các trace lại thành từng batch gửi đi để tối ưu mạng.
-  // Cần gọi `awaitPendingTraceBatches()` trước khi thoát script để tránh mất dữ liệu cuối.
+  // Client gom trace thành từng đợt rồi mới gửi → chưa gửi xong mà script thoát là mất đợt cuối.
+  // Gọi `awaitPendingTraceBatches()` để chờ gửi hết trước khi thoát.
   await langsmith.awaitPendingTraceBatches();
 }
 

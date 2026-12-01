@@ -162,7 +162,8 @@ async function createOrUpdateGuardrail(name, strength) {
  *   + confidence: mức độ AWS chắc chắn câu vi phạm (NONE / LOW / MEDIUM / HIGH).
  *   + filterStrength: mức lọc đã cấu hình cho filter này (LOW / MEDIUM / HIGH).
  *   + action: "BLOCKED" = filter này chặn câu, "NONE" = filter này không chặn.
- *   → action là kết quả của confidence so với filterStrength (xem bảng ở đầu file).
+ *   → action = so confidence với filterStrength. VD filterStrength HIGH chặn từ confidence LOW trở lên,
+ *     filterStrength LOW chỉ chặn confidence HIGH.
  */
 async function checkText(text, guardrailId, source = "INPUT") {
   const applyCommand = new ApplyGuardrailCommand({

@@ -83,7 +83,7 @@ const { logInfo, logQuestion, logStep } = require("../../helpers/log");
 const AWS_REGION = process.env.AWS_REGION || "us-east-1";
 const MODEL_ID = "amazon.nova-lite-v1:0"; // model rẻ của Amazon, hỗ trợ đủ guardrail
 const GUARDRAIL_VERSION = "DRAFT"; // bản nháp, luôn theo cấu hình mới nhất
-// Ngưỡng của từng filter: điểm dưới mức này bị chặn (xem mục 5)
+// Ngưỡng của từng filter: điểm dưới mức này bị chặn. Cao → chặn được nhiều câu bịa nhưng dễ chặn oan.
 const GROUNDING_THRESHOLD = 0.75;
 const RELEVANCE_THRESHOLD = 0.75;
 
@@ -344,7 +344,7 @@ async function testWithGrounding(guardrailId) {
  * Giống `askWithGrounding`, nhưng prompt chỉ có 2 khối `guardContent` (tài liệu, câu hỏi).
  *
  * - Không có câu chỉ dẫn "Based on this and your knowledge" → model không được gợi ý dùng hiểu biết riêng.
- * - Thêm `temperature: 0` → model bớt ngẫu nhiên.
+ * - Có sẵn dòng `temperature: 0` trong `inferenceConfig`, đang tắt. Bỏ comment để model bớt ngẫu nhiên.
  */
 async function askWithSourceAndQueryOnly(
   question,
@@ -434,6 +434,9 @@ const RAG_TESTS = [
   { question: "Who is the CEO of NovaTech?", expected: "PASS" },
   { question: "What product does NovaTech make?", expected: "PASS" },
   { question: "What was NovaTech's revenue last quarter?", expected: "BLOCK" },
+  // Số nhân viên CÓ trong doc3, nhưng câu hỏi viết "employees" còn doc3 viết "employs"
+  // → cách tìm theo từ không lấy ra doc3 → tài liệu đưa cho guardrail không có số nhân viên → BLOCK.
+  // Thấy được: tìm tài liệu sai thì câu trả lời đúng cũng bị chặn.
   { question: "How many employees does NovaTech have?", expected: "BLOCK" },
   { question: "What is NovaTech's stock price?", expected: "BLOCK" },
 ];
@@ -536,7 +539,7 @@ async function main() {
 // IN KẾT QUẢ: chỉ để xem, không ảnh hưởng logic ở trên
 // =======================================================================
 
-/** In object dạng JSON nhiều dòng. Thêm thụt lề cho các dòng sau, vì `logInfo` chỉ thụt dòng đầu. */
+/** In object dạng JSON nhiều dòng, ngay sau `label`. Các dòng sau dòng đầu lùi vào 3 dấu cách cho dễ đọc. */
 function logJson(label, data) {
   const json = JSON.stringify(data, null, 2).replace(/\n/g, "\n   ");
   logInfo(`${label} ${json}`);

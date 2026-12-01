@@ -1,7 +1,12 @@
 // =======================================================================
 // AI SECURITY BOOTCAMP - GỌI LẠI KHI GROQ BÁO 429
 //
-// Dùng chung cho các bài eval có judge chạy trên Groq (04-evals/05, 06).
+// Dùng chung cho các bài eval có judge chạy trên Groq.
+//
+// Các file đang sử dụng:
+//   - ../04-evals/05-deepeval-chatbot.js
+//   - ../04-evals/06-deepeval-dag-geval.js
+//   - ../04-evals/07-deepeval-agent.js
 //
 // Groq giới hạn 2 kiểu, cả 2 đều báo lỗi 429:
 //   - Quá token/phút  → chờ một lúc rồi gọi lại là được.
@@ -20,7 +25,7 @@ function isDailyLimit(error) {
 
 /** Quá token/phút: lỗi 429 nhưng không phải hết token/ngày. */
 function isPerMinuteLimit(error) {
-  // Ưu tiên mã lỗi `status`; lỗi bị DeepEval bọc lại có thể mất `status` → xem thêm message.
+  // Xem mã lỗi `status` trước. Lỗi do DeepEval bọc lại có thể mất `status` → xem thêm chữ trong message.
   const is429 = error?.status === 429 || String(error?.message).includes("429");
   return is429 && !isDailyLimit(error);
 }

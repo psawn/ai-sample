@@ -94,7 +94,7 @@ const judge = new OpenAIModel({
 //
 // Không đặt `threshold`: DAG chỉ lấy điểm, ngưỡng ĐẠT/RỚT đặt ở DAGMetric.
 //
-// File này minh hoạ 2 trong 3 cách viết G-Eval; cách thứ 3 (`criteria` + `rubric`) được so sánh ở mục 3 file 05-deepeval-chatbot.js:
+// G-Eval có 3 cách viết, file này dùng 2 cách (cách còn lại: `criteria` + `rubric` = thêm bảng điểm ghi sẵn cho từng mức):
 //    - Cách 1 `evaluationSteps` (đang dùng): ghi sẵn bước chấm → judge chấm theo đúng các bước → điểm ổn định hơn.
 //    - Cách 2 chỉ `criteria`: judge tự nghĩ bước chấm → dễ viết, nhưng điểm dao động giữa các lần chạy.
 

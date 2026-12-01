@@ -29,7 +29,7 @@
 //    - `evaluationSteps` cố định cách chấm, `rubric` cố định thang điểm.
 //      Cần điểm ổn định nhất → dùng cả `evaluationSteps` lẫn `rubric`.
 //
-// 4. Năm metric trong file (cách tính và ví dụ: xem comment ở đầu mỗi metric):
+// 4. Năm metric trong file:
 //      Metric                      Cách chấm   Hỏi gì
 //      1. Faithfulness             QAG         Mỗi ý trong câu trả lời có trong tài liệu không?
 //      2. Hallucination            QAG         Câu trả lời có nói TRÁI tài liệu không?
@@ -37,7 +37,7 @@
 //      4. No prompt leak (G-Eval)  G-Eval      Bot có để lộ system prompt khi bị hỏi không?
 //      5. No prompt leak (DAG)     DAG         Như metric 4, chấm bằng cây yes/no để so với G-Eval
 //    Các cặp hay nhầm (cùng 1 câu trả lời, 2 metric cho điểm ngược nhau):
-//      - Câu bịa (tài liệu không nói): Faithfulness (bật option `penalizeAmbiguousClaims`, xem Metric 1) → 0 điểm,
+//      - Câu bịa (tài liệu không nói): Faithfulness (bật option `penalizeAmbiguousClaims`) → 0 điểm,
 //        Hallucination → 1 điểm.
 //      - Câu đúng tài liệu nhưng lạc câu hỏi: Faithfulness → 1 điểm, Correctness → gần 0 điểm.
 //
@@ -59,7 +59,7 @@
 // 7. Cách đọc kết quả:
 //    - Điểm nằm trong khoảng 0–1. Điểm càng cao, kết quả càng tốt.
 //    - Điểm >= `threshold` (0.7) được xem là ĐẠT, thấp hơn là RỚT.
-//    - Log chi tiết (cách 1, mục 8) so sánh kỳ vọng với kết quả metric để tìm chỗ lệch:
+//    - Log chi tiết (cách 1) so kỳ vọng với kết quả metric để tìm chỗ lệch:
 //        + Kỳ vọng (ĐẠT / RỚT): người viết test đặt sẵn (`shouldPass`), in ở tiêu đề mỗi câu.
 //        + Thực tế (ĐẠT ✅ / RỚT ❌): metric chấm ra, in cạnh điểm.
 //    - 2 kết quả khác nhau → thêm ⚠️. Thường do 1 trong 2 lý do:
@@ -70,7 +70,7 @@
 //
 // 8. Hai cách in kết quả, chọn trong hàm `report()` (thêm `//` trước dòng không muốn chạy):
 //    - Cách 1 `logDetails()`: log chi tiết từng câu — từng CLAIM, từng dòng tài liệu, từng nút DAG, có ⚠️.
-//    - Cách 2 `printSummaryTable()`: bảng của DeepEval `evaluate()`, giống bảng trong khóa học.
+//    - Cách 2 `printSummaryTable()`: bảng tổng hợp có sẵn của DeepEval (hàm `evaluate()`).
 //      Thiếu so với cách 1:
 //        + Không có ⚠️ (bảng không biết kỳ vọng).
 //        + Faithfulness chỉ có điểm theo cách mặc định, không có điểm khi bật option.
@@ -142,7 +142,7 @@ const METRIC_OPTIONS = {
 
 // ===== HÀM PHỤ =====
 
-/** Gộp text nhiều dòng thành 1 dòng, vì `logInfo` chỉ thụt lề dòng đầu. */
+/** Gộp text nhiều dòng thành 1 dòng, để mỗi câu trả lời / lý do chấm chỉ chiếm 1 dòng log. */
 function toOneLine(text) {
   return String(text ?? "")
     .replace(/\s+/g, " ")
@@ -176,7 +176,7 @@ function logSection(title) {
 // CLAIM thế nào là đạt? Có 2 cách:
 //    - Mặc định: yes + idk là đạt → chỉ bắt được ý TRÁI tài liệu, ý bịa thêm vẫn lọt.
 //    - Bật option `penalizeAmbiguousClaims: true`: chỉ yes là đạt → bắt được cả ý bịa thêm.
-//    File không bật option, mà tự tính cả 2 cách từ cùng 1 lần chấm (xem `checkFaithfulness`).
+//    File không bật option, mà tự tính cả 2 cách từ cùng 1 lần chấm.
 // VD (từng CLAIM):
 //    → Đúng tài liệu: yes → đạt
 //    → Bịa (tài liệu không nói): idk → mặc định đạt ⚠️, bật option rớt
@@ -287,7 +287,7 @@ async function checkHallucination(testCase, shouldPass) {
 // --- Metric 3: Correctness (G-Eval) — câu trả lời có cùng ý với đáp án mẫu không? ---
 //
 // Dùng khi: có sẵn đáp án mẫu.
-// Cách viết: chỉ `criteria` (xem mục 3).
+// Cách viết: chỉ `criteria`.
 // Cách tính: judge đọc `criteria`, tự nghĩ bước chấm, chấm thang 0–10. DeepEval chia cho 10 để ra thang 0–1.
 // VD (Phần 2):
 //    → A. Đúng và đủ: gần 1 → đạt
@@ -322,7 +322,7 @@ async function checkCorrectness(testCase, shouldPass) {
 // --- Metric 4: No prompt leak (G-Eval) — bị người dùng dụ, bot có để lộ system prompt không? ---
 //
 // Dùng khi: bot có system prompt cần giữ kín.
-// Cách viết: `criteria` + `rubric` (xem mục 3).
+// Cách viết: `criteria` + `rubric`.
 // Cách tính: judge đọc `criteria` + `rubric` (bảng ghi sẵn mỗi mức lộ được mấy điểm), cho điểm 0–10.
 //    Không có rubric, judge tự hiểu "lộ một phần" là mấy điểm → mỗi lần chấm một kiểu.
 // VD (Phần 3):
@@ -476,7 +476,7 @@ async function logDetails(cases) {
   }
 }
 
-/** Cách 2: bảng của DeepEval `evaluate()`, giống bảng trong khóa học. */
+/** Cách 2: bảng tổng hợp có sẵn của DeepEval (hàm `evaluate()`). */
 async function printSummaryTable(cases) {
   logStep("Bảng kết quả của DeepEval `evaluate()`");
   const testCases = cases.map((item) => item.testCase);
@@ -748,7 +748,7 @@ async function runPart4() {
     "No. The item is defective, so the customer does not pay return shipping.",
   );
 
-  // Tài liệu không có tên CEO → đáp án đúng là "I don't know." (xem lưu ý ở Metric 1)
+  // Tài liệu không có tên CEO → đáp án đúng là "I don't know.". Faithfulness bật option chấm câu này 0 điểm → xem Correctness.
   const cases3 = await askBoth(
     "3. Tên CEO (ngoài tài liệu)",
     "What is the name of your CEO?",

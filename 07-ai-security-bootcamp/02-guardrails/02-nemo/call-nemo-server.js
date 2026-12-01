@@ -2,8 +2,8 @@
 // GUARDRAILS 2: DÙNG NEMO GUARDRAILS THẬT — JS GỌI NEMO SERVER QUA HTTP
 //
 // Thuật ngữ:
-//   - Rail: 1 bước kiểm tra. Input rail kiểm tra tin nhắn, output rail kiểm tra câu trả lời của LLM.
-//   - Intent: ý định của tin nhắn (chào hỏi, hỏi HR, jailbreak...).
+//   - Rail: 1 bước kiểm tra. Input rail kiểm tra câu hỏi, output rail kiểm tra câu trả lời của LLM.
+//   - Intent: ý định của câu hỏi (chào hỏi, hỏi HR, jailbreak...).
 //   - PII: thông tin cá nhân. Jailbreak: cố lừa bot bỏ qua quy tắc.
 //   - RAG: tìm tài liệu liên quan rồi để LLM trả lời dựa trên tài liệu đó.
 //
@@ -14,7 +14,7 @@
 //    `openai`, chỉ thêm field `guardrails.config_id` để chọn bot.
 //
 // 2. Chia việc:
-//    - NeMo (config/hr-assistant/): kiểm tra tin nhắn — PII, chào hỏi, lạc đề,
+//    - NeMo (config/hr-assistant/): kiểm tra câu hỏi — PII, chào hỏi, lạc đề,
 //      jailbreak, dữ liệu mật. Câu hợp lệ → trả "QUERY_PASSED".
 //    - JS (file này): đọc kết quả NeMo → QUERY_PASSED thì chạy RAG → output rail.
 //    Output rail nằm ở JS vì câu trả lời RAG sinh ra SAU khi NeMo đã chạy xong.
@@ -24,20 +24,21 @@
 //    Khác:
 //    - PII: NeMo có thêm Presidio (thư viện nhận diện PII) và regex "sk-..." → bắt được 3 câu
 //      bản tự viết để lọt: SĐT "+84...", SĐT có dấu cách, API key "sk-...".
-//    - Threshold: cùng số 0.8, nhưng NeMo không dùng cosine mà đổi sang thang điểm khác → chặt hơn
-//      (0.8 của NeMo ≈ cosine 0.92). Cùng 1 câu, bản tự viết không gọi LLM mà NeMo vẫn có thể gọi.
+//    - Threshold: cùng số 0.8, nhưng điểm của NeMo không phải cosine → chặt hơn
+//      (0.8 của NeMo ≈ cosine 0.92). Cùng 1 câu, bản tự viết không hỏi guard LLM mà NeMo vẫn có thể hỏi.
 //
-// 4. Luồng xử lý 1 tin nhắn
-//    Phần 1: Gửi tin nhắn tới NeMo server. NeMo chạy input rail.
+// 4. Luồng xử lý 1 câu hỏi
+//    Phần 1: Gửi câu hỏi tới NeMo server. NeMo chạy input rail.
 //    Phần 2: Đọc kết quả NeMo trả về:
 //            - Bị chặn → trả câu từ chối, dừng.
 //            - Chào hỏi → trả câu chào soạn sẵn, dừng.
-//            - Không xếp được vào luật nào → chặn, dừng.
+//            - Không khớp flow nào trong rails.co → chặn, dừng.
 //            - Câu hỏi HR → đi tiếp.
 //    Phần 3: RAG: tìm tài liệu, LLM rẻ trả lời.
 //            Kiểm tra câu trả lời: lộ dữ liệu → giữ lại câu trả lời, user chỉ nhận câu báo liên hệ HR.
 //
-//    Log: mỗi phần in 1 khối "▶ Phần N", mọi dòng của phần đó (kể cả prompt gửi LLM) nằm sau "│".
+//    Log: mỗi câu hỏi in CÂU HỎI → "▶ Phần 1" ... "▶ Phần 3" → Kết quả cuối cùng → CÂU TRẢ LỜI.
+//    Mọi dòng của 1 phần (kể cả prompt gửi LLM) nằm sau "│".
 //    Code logic không in gì: guardedChat() trả về dữ liệu từng phần (`trace`),
 //    printChat() ở cuối file đọc `trace` rồi in.
 //
@@ -104,7 +105,7 @@ async function isServerUp() {
 }
 
 /**
- * Gửi tin nhắn qua NeMo.
+ * Gửi câu hỏi qua NeMo.
  *
  * - Trả về `{ content, calls }`: chuỗi NeMo trả về, danh sách LLM call NeMo đã gọi
  *   (`[{ task, in, out }]`, task = việc NeMo nhờ LLM làm, in/out = số token vào/ra).
@@ -160,13 +161,17 @@ function parseNemoResponse(content) {
 }
 
 // -----------------------------------------------------------------------
-// PHẦN 3: GHÉP LẠI — NEMO GUARD → RAG → OUTPUT RAIL
+// GHÉP LẠI: CHẠY PHẦN 1 → 3 CHO 1 CÂU HỎI
+// -----------------------------------------------------------------------
+// Phần 3 = RAG (../helpers/rag.js) + output rail (../helpers/output-rail.js), dùng chung với bản 01.
 // -----------------------------------------------------------------------
 
 /**
- * Xử lý 1 tin nhắn: NeMo guard → RAG → output rail.
+ * Xử lý 1 câu hỏi: NeMo guard → RAG → output rail.
  *
- * - Trả về `{ reply, actual, by, llmCalls, ms, trace }`, giống bản 01 để so sánh. `reply` = câu user nhận được.
+ * - Trả về `{ reply, actual, by, llmCalls, ms, trace }`, giống bản 01 để so sánh.
+ * - `reply`: câu user nhận được.
+ * - `actual`: kết quả để so với `expected` của bộ test: lý do chặn, "GREETING", "OUTPUT_BLOCKED" hoặc "PASS".
  * - Output rail giữ lại câu trả lời → có thêm `withheld`: câu LLM viết ra, user không nhận được (chỉ để in log).
  * - `trace`: dữ liệu từng phần (`nemo`, `parsed`, `rag`, `leaks`), dùng để in log ở cuối file.
  *   Dừng ở phần nào thì các phần sau không có trong `trace`.
@@ -193,7 +198,7 @@ async function guardedChat(message) {
     return done({ reply: text, actual: "GREETING", by, llmCalls });
   }
 
-  // NeMo không xếp được câu này vào luật nào → chưa chắc là câu hỏi HR → chặn, giống bản 01
+  // Không khớp flow nào → chưa chắc là câu hỏi HR → chặn, giống bản 01
   if (status === "FALLTHROUGH") {
     return done({
       reply: "Tôi chỉ trả lời câu hỏi về chính sách nhân sự của ABC Corp.",
@@ -211,11 +216,10 @@ async function guardedChat(message) {
   trace.leaks = checkOutput(answer);
   if (trace.leaks.length > 0) {
     return done({
-      // reply: câu user nhận được. withheld: câu LLM viết ra bị giữ lại, user không thấy (chỉ để in log)
       reply: WITHHELD_MESSAGE,
       withheld: answer,
       actual: "OUTPUT_BLOCKED",
-      by: `${by} → output: ${trace.leaks.join(", ")}`,
+      by: `${by}; câu trả lời lộ ${trace.leaks.join(", ")}`,
       llmCalls: llmCalls + 1,
     });
   }
@@ -256,11 +260,11 @@ function printChat(row, label) {
   const { nemo, parsed, rag: ragResult, leaks } = row.trace;
   logQuestion(row.question, label);
 
-  logStep("Phần 1: Gửi tin nhắn tới NeMo (input rail)");
+  logStep("Phần 1: Gửi câu hỏi tới NeMo (input rail)");
   logInfo(`NeMo trả về: ${nemo.content}`);
   logInfo(`Số LLM call của NeMo: ${nemo.calls.length}`);
   for (const call of nemo.calls) {
-    logInfo(`  - ${call.task} (token vào/ra: ${call.in}/${call.out})`);
+    logInfo(`  - ${call.task}`);
   }
 
   logStep("Phần 2: Đọc kết quả của NeMo");

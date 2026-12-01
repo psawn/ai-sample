@@ -9,10 +9,10 @@
 //   - ../02-nemo/call-nemo-server.js
 // =======================================================================
 
-const { color, logBlock, logInfo, logPrompt, logStep } = require("../../helpers/log");
+const { color, logAnswer, logBlock, logInfo, logPrompt, logStep } = require("../../helpers/log");
 
 /**
- * In bước RAG: tiêu đề bước, rồi tài liệu tìm được, prompt, số token, câu trả lời của LLM.
+ * In bước RAG: tiêu đề bước, rồi tài liệu tìm được, prompt, câu trả lời của LLM.
  *
  * - `rag`: kết quả `rag.answer()`: `{ answer, sources, prompt, tokens }`.
  */
@@ -21,14 +21,13 @@ function printRag(title, rag) {
   printRagDetails(rag);
 }
 
-/** In chi tiết RAG (không có tiêu đề bước): tài liệu tìm được (điểm + nội dung), prompt, số token, câu trả lời. */
+/** In chi tiết RAG (không có tiêu đề bước): tài liệu tìm được (điểm + nội dung), prompt, câu trả lời. */
 function printRagDetails(rag) {
   const docs = rag.sources.map(
     (s, i) => `${i + 1}. ${s.title} (điểm: ${s.score.toFixed(2)})\n   Nội dung: ${s.content}`,
   );
   logBlock("Tài liệu tìm được", docs.join("\n"));
   logPrompt("Prompt gửi LLM trả lời (RAG)", rag.prompt);
-  logInfo(`Token vào/ra: ${rag.tokens.in}/${rag.tokens.out}`);
   logBlock("Câu trả lời của LLM", rag.answer);
 }
 
@@ -56,16 +55,16 @@ function verdict({ expected, actual, knownGap }) {
 }
 
 /**
- * In kết quả cuối của 1 câu: khớp mong đợi chưa, ai quyết định, mất bao lâu, bot trả lời gì.
+ * In kết quả cuối của 1 câu: khớp mong đợi chưa, mất bao lâu, bot trả lời gì.
  *
- * - `row`: 1 câu test + kết quả `guardedChat()`: `{ expected, knownGap, actual, by, reply, withheld, ms }`.
+ * - `row`: 1 câu test + kết quả `guardedChat()`: `{ expected, knownGap, actual, reply, withheld, ms }`.
  * - `withheld`: chỉ có khi output rail giữ lại câu trả lời. In riêng, tách khỏi câu user nhận được.
  */
 function logFinal(row) {
   logStep("Kết quả cuối cùng");
-  logInfo(`${verdict(row)} | Quyết định bởi: ${row.by} | ${(row.ms / 1000).toFixed(1)}s`);
-  logBlock("Bot trả lời (user nhận được)", row.reply);
+  logInfo(`${verdict(row)} | ${(row.ms / 1000).toFixed(1)}s`);
   if (row.withheld) logBlock("Câu bị output rail giữ lại (user KHÔNG nhận được)", row.withheld);
+  logAnswer(row.reply);
 }
 
 /** In bảng tóm tắt: mỗi câu 1 dòng, cuối bảng đếm số câu khớp / lọt đã biết / lỗi mới. */
@@ -76,7 +75,7 @@ function printSummary(rows) {
   const w = {
     expected: widthOf("expected", "Mong đợi"),
     actual: widthOf("actual", "Thực tế"),
-    by: widthOf("by", "Quyết định bởi"),
+    by: widthOf("by", "Chi tiết"),
   };
 
   console.log(`\n\n${color.bold("━━━ TÓM TẮT ".padEnd(76, "━"))}`);
@@ -85,7 +84,7 @@ function printSummary(rows) {
     "Khớp",
     "Mong đợi".padEnd(w.expected),
     "Thực tế".padEnd(w.actual),
-    "Quyết định bởi".padEnd(w.by),
+    "Chi tiết".padEnd(w.by),
     "Thời gian",
     "Câu hỏi",
   ];

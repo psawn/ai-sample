@@ -32,7 +32,8 @@ require("../../_shared/polyfill");
 //      trong `provider_configs` của virtual key.
 //      + VD OpenAI và Azure đều có `gpt-4o`, cùng `weight: 1` → mỗi bên ~50%.
 //      + `weight: 0` → không bao giờ được tự chọn, chỉ gọi khi request nói rõ provider đó.
-//      + Đổi `weight` là có thể bị gửi sang provider khác → chỉ bỏ provider khi cần, như Phần 5.
+//      + Model không ghi provider thì sau này ai đổi `weight`, request có thể bị gửi sang provider khác
+//        → chỉ bỏ tên provider khi thật cần, như Phần 5.
 //    - `vk-main`: Gemini `weight: 1`, Groq và dead-provider `weight: 0`
 //      → request không nói rõ provider thì luôn chọn Gemini.
 //    - Chia giữa 2 model khác nhau (VD Gemini 70%, Groq 30%) → dùng routing rule (Phần 4).
@@ -41,7 +42,7 @@ require("../../_shared/polyfill");
 //    - providers.dead-provider: provider giả, trỏ tới cổng không có gì chạy (localhost:9999)
 //      → luôn không kết nối được. Dùng ở Phần 3 để giả lập provider sập.
 //      Khởi động gateway sẽ thấy warning `failed to list models` của provider này, không sao.
-//    - network_config: timeout 30s, retry tối đa 3 lần (xem mục 1).
+//    - network_config: timeout 30s, retry tối đa 3 lần, mỗi lần chờ lâu hơn (0.5s → 1s → 2s).
 //      Gemini và dead-provider đặt giống nhau.
 //    - governance.routing_rules: luật chọn model.
 //      Mỗi luật chỉ áp cho request có header `x-demo` tương ứng:

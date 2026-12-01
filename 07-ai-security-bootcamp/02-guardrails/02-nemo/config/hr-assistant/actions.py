@@ -35,7 +35,7 @@ PII_PATTERNS = {
 
 
 # is_system_action=True: NeMo tự truyền vào `context`,
-# trong đó có tin nhắn của user (context["user_message"])
+# trong đó có câu hỏi của user (context["user_message"])
 @action(is_system_action=True)
 async def detect_pii(context: Optional[dict] = None):
     """Trả về danh sách loại PII tìm thấy; danh sách rỗng = sạch."""

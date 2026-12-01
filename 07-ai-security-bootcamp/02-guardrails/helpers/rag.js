@@ -34,6 +34,7 @@ const TOP_K = 2;
 const CHUNK_SIZE = 500; // số ký tự tối đa của 1 chunk
 const CHUNK_OVERLAP = 100; // số ký tự lặp lại giữa 2 chunk liền nhau, để ý ở chỗ cắt không bị mất
 
+// Gọi API Google bằng IPv4 trước: mạng không chạy được IPv6 sẽ bị treo hoặc lỗi "fetch failed"
 dns.setDefaultResultOrder("ipv4first");
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);

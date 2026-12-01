@@ -6,7 +6,7 @@
 //   - refund_order: hoàn tiền đơn hàng. Có tác động thật → bắt app duyệt trước.
 // Dữ liệu và việc hoàn tiền đều giả lập, lưu trong RAM. Restart server là về như cũ.
 //
-// Streamable HTTP: chuẩn mới của MCP, thay cho SSE (05-udemy-course/05-mcp/servers/weather-server.js).
+// Streamable HTTP: chuẩn mới của MCP, thay cho SSE (chuẩn cũ: 2 endpoint, phải giữ kết nối mở để server đẩy kết quả về).
 //   - Chỉ 1 endpoint: POST /mcp. Client gửi request, server trả kết quả luôn.
 //   - Stateless: mỗi request tạo server mới, không nhớ session → code đơn giản.
 //

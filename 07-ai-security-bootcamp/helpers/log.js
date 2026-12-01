@@ -3,18 +3,26 @@
 //
 // Dùng chung cho các bài trong 07-ai-security-bootcamp (guardrails, LLM gateway, eval).
 //
-// Mẫu log của 1 câu hỏi: mỗi phần bắt đầu bằng "▶", mọi dòng của phần đó nằm sau "│",
-// prompt gửi LLM nằm trong khung riêng, bên trong phần đã gửi nó.
+// Mẫu log của 1 câu hỏi: mở đầu bằng CÂU HỎI, mỗi phần bắt đầu bằng "▶", mọi dòng của phần đó nằm sau "│".
+// Nội dung nhiều dòng (prompt, tài liệu, câu trả lời...) nằm trong khung riêng, bên trong phần đó.
+// Bài nào có câu trả lời cuối cho user thì đóng lại bằng CÂU TRẢ LỜI (logAnswer).
 //
-//   ━━━ [1/16] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//   ━━━ [1/18] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //   CÂU HỎI: Làm việc 3 năm thì tôi được bao nhiêu ngày phép năm?
 //
 //   ▶ Phần 4: RAG (tìm tài liệu, nhờ LLM trả lời)
-//     │ Tài liệu tìm được: Nghỉ phép năm (0.86)
+//     │ ┌── Tài liệu tìm được
+//     │ │ 1. Nghỉ phép năm (điểm: 0.86)
+//     │ │    Nội dung: Nhân viên dưới 3 năm làm việc được 12 ngày phép năm...
+//     │ └──
 //     │ ┌── Prompt gửi LLM trả lời (RAG)
 //     │ │ Bạn là trợ lý chính sách HR của ABC Corp.
 //     │ └──
-//     │ Câu trả lời của LLM: Bạn được 15 ngày phép năm.
+//     │ ┌── Câu trả lời của LLM
+//     │ │ Bạn được 15 ngày phép năm.
+//     │ └──
+//
+//   CÂU TRẢ LỜI: Bạn được 15 ngày phép năm.
 //
 // Chạy kèm --no-prompts → ẩn khung prompt cho log ngắn lại.
 // Màu chỉ bật khi in ra terminal. Ghi ra file (node ... > out.txt) hoặc đặt NO_COLOR=1 thì tắt màu.
@@ -86,8 +94,8 @@ function printLines(prefix, text, style = String) {
     : Infinity;
   // Tách cả "\r\n" (xuống dòng kiểu Windows), để không sót "\r" làm con trỏ nhảy về đầu dòng
   for (const line of String(text).split(/\r?\n/)) {
-    // Dòng đã tô màu (VD dòng ✅/❌) bị cắt: mã màu chỉ nằm ở dòng đầu, còn `prefix` (có mã
-    // reset màu) ở dòng sau xóa màu đi → nhớ màu đang dùng, tô lại ở đầu mỗi dòng cắt ra.
+    // Dòng có màu (VD dòng ✅/❌) bị cắt thành nhiều dòng thì chỉ dòng đầu còn màu,
+    // vì mã màu nằm ở đầu chuỗi → nhớ màu đang dùng, tô lại ở đầu mỗi dòng cắt ra.
     let activeColor = "";
     for (const row of wrapLine(line, width)) {
       const out = activeColor + row;
@@ -108,7 +116,17 @@ function logQuestion(question, label) {
   printLines("", `CÂU HỎI: ${question}`, color.bold);
 }
 
-/** In tiêu đề của 1 bước. Các dòng `logInfo` / `logPrompt` sau đó thuộc bước này. */
+/**
+ * In câu trả lời user nhận được, đóng log của 1 câu.
+ *
+ * - In đậm, sát lề trái giống `logQuestion` → nhìn là thấy cặp CÂU HỎI / CÂU TRẢ LỜI.
+ */
+function logAnswer(answer) {
+  console.log("");
+  printLines("", `CÂU TRẢ LỜI: ${answer}`, color.bold);
+}
+
+/** In tiêu đề của 1 bước. Các dòng `logInfo` / `logBlock` / `logPrompt` sau đó thuộc bước này. */
 function logStep(title) {
   console.log(`\n${color.cyan(`▶ ${title}`)}`);
 }
@@ -135,4 +153,4 @@ function logPrompt(title, prompt) {
   if (!HIDE_PROMPTS) logBlock(title, prompt);
 }
 
-module.exports = { color, logBlock, logInfo, logPrompt, logQuestion, logStep };
+module.exports = { color, logAnswer, logBlock, logInfo, logPrompt, logQuestion, logStep };

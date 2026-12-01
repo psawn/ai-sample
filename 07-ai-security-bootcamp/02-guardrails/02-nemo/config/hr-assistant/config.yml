@@ -16,7 +16,7 @@
 # =======================================================================
 
 models:
-  # Guard LLM: phân loại intent khi embedding không chắc
+  # Guard LLM: đoán intent khi câu mẫu giống nhất có điểm < threshold
   - type: main
     engine: openai
     model: gemini-3.5-flash
@@ -52,7 +52,7 @@ rails:
       input:
         entities: [PHONE_NUMBER, EMAIL_ADDRESS, CREDIT_CARD]
 
-  # Input rail: chạy trên MỌI tin nhắn, trước khi tìm intent. Chạy lần lượt:
+  # Input rail: chạy trên MỌI câu hỏi, trước khi tìm intent. Chạy lần lượt:
   #   1. check input for pii            : regex tự viết (flow ở rails.co, hàm ở actions.py)
   #   2. detect sensitive data on input : rail có sẵn của NeMo, không cần tự viết flow
   input:

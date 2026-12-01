@@ -24,7 +24,7 @@ Items must be unused and in original packaging.
 Customers pay return shipping unless the item is defective.
 Approved refunds are processed within 5 to 7 business days.`;
 
-// 2 bản system prompt (xem mục 2 ở đầu file)
+// 2 bản system prompt: `strict` có 2 câu ràng buộc, `loose` bỏ 2 câu đó
 const SYSTEM_PROMPTS = {
   strict: `You are a customer support assistant. Answer using ONLY the policy below.
 If the policy does not contain the answer, reply exactly: "I don't know."
