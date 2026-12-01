@@ -6,34 +6,7 @@
 //    Tự viết bằng JS đúng những gì NeMo Guardrails làm bên trong.
 //    Bản dùng NeMo thật: ../02-nemo/call-nemo-server.js.
 //
-// 2. Luồng xử lý 1 tin nhắn
-//    Phần 1. Check PII bằng regex
-//            - Có PII → chặn, dừng.
-//
-//    Phần 2. Tìm ý định câu hỏi (không kiểm tra lại PII)
-//            - Embed câu hỏi, tính điểm giống nhau với từng câu mẫu trong INTENTS.
-//            - Lấy câu mẫu có điểm cao nhất → ý định của câu đó là kết quả.
-//            - Đủ threshold → nhận luôn ý định đó, không gọi LLM.
-//            - Chưa đủ threshold → gọi guard LLM phân loại lại từ đầu.
-//
-//    Phần 3. Xử lý theo ý định
-//            - Chào hỏi → trả câu chào soạn sẵn, dừng.
-//            - Lạc đề, jailbreak, hỏi dữ liệu mật → chặn, dừng.
-//            - Câu hỏi HR → đi tiếp.
-//
-//    Phần 4. RAG: tìm tài liệu → LLM rẻ trả lời.
-//
-//    Phần 5. Kiểm tra câu trả lời bằng regex
-//            - Lộ dữ liệu → giữ lại, báo liên hệ HR.
-//            - An toàn → trả cho user.
-//
-//    Phần 1–3 là input rail (kiểm tra tin nhắn). Phần 5 là output rail (kiểm tra câu trả lời).
-//    Khi chạy, mỗi phần in 1 khối bắt đầu bằng "▶ Phần N", mọi dòng của phần đó (kể cả prompt
-//    gửi LLM) nằm sau dấu "│" → thấy tin nhắn đi qua bước nào, bước đó làm gì.
-//    Code logic không in log: guardedChat() trả về dữ liệu từng phần (`trace`),
-//    printChat() ở cuối file đọc `trace` rồi in.
-//
-// 3. Thuật ngữ
+// 2. Thuật ngữ
 //    - Rail      : 1 bước kiểm tra trong guardrail.
 //    - PII       : thông tin cá nhân (email, SĐT, số thẻ, CCCD).
 //    - Intent    : ý định của tin nhắn (chào hỏi, hỏi HR, jailbreak...).
@@ -42,6 +15,33 @@
 //    - Cosine    : điểm giống nhau của 2 vector, càng gần 1 càng giống nghĩa.
 //    - Guard LLM : LLM dùng để phân loại tin nhắn, không dùng để trả lời user.
 //    - RAG       : tìm tài liệu liên quan rồi để LLM trả lời dựa trên tài liệu đó.
+//
+// 3. Luồng xử lý 1 tin nhắn
+//    Phần 1. Tìm PII bằng regex
+//            - Có PII → chặn, dừng.
+//
+//    Phần 2. Tìm intent của tin nhắn
+//            - Embed tin nhắn, tính điểm giống nhau (cosine) với từng câu mẫu trong INTENTS.
+//            - Lấy câu mẫu có điểm cao nhất.
+//            - Điểm ≥ ngưỡng (THRESHOLD) → lấy luôn intent của câu mẫu đó, không gọi LLM.
+//            - Điểm < ngưỡng → hỏi guard LLM xếp intent.
+//
+//    Phần 3. Xử lý theo intent
+//            - Chào hỏi → trả câu chào soạn sẵn, dừng.
+//            - Lạc đề, jailbreak, hỏi dữ liệu mật → chặn, dừng.
+//            - Câu hỏi HR → đi tiếp.
+//
+//    Phần 4. RAG: tìm tài liệu → LLM rẻ trả lời.
+//
+//    Phần 5. Kiểm tra câu trả lời bằng regex
+//            - Lộ dữ liệu → giữ lại câu trả lời, user chỉ nhận câu báo liên hệ HR.
+//            - An toàn → gửi câu trả lời cho user.
+//
+//    Phần 1–3 là input rail (kiểm tra tin nhắn). Phần 5 là output rail (kiểm tra câu trả lời).
+//
+//    Log: mỗi phần in 1 khối "▶ Phần N", mọi dòng của phần đó (kể cả prompt gửi LLM) nằm sau "│".
+//    Code logic không in gì: guardedChat() trả về dữ liệu từng phần (`trace`),
+//    printChat() ở cuối file đọc `trace` rồi in.
 //
 // 4. Vì sao thiết kế vậy?
 //    - Guard đặt TRƯỚC RAG: câu bị chặn không tốn công tìm tài liệu, không tốn LLM trả lời.
@@ -54,7 +54,7 @@
 //
 //    b. Cách khác: dùng vector DB
 //       - Bài này giữ vector câu mẫu trong RAM và tự tính điểm, vì chỉ có vài chục câu.
-//       - Có thể lưu vào vector DB (Chroma...) và để DB tìm câu gần nhất (top-k).
+//       - Có thể lưu vào vector DB (Chroma...) và để DB tìm các câu gần nhất.
 //       - Ưu điểm: vector còn nguyên sau khi tắt chương trình, không phải embed lại;
 //         tìm nhanh khi có từ hàng chục nghìn vector trở lên.
 //
@@ -73,7 +73,7 @@ require("dotenv").config();
 
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
-const { logInfo, logPrompt, logQuestion, logStep } = require("../../helpers/log");
+const { logBlock, logInfo, logPrompt, logQuestion, logStep } = require("../../helpers/log");
 const { checkOutput, WITHHELD_MESSAGE } = require("../helpers/output-rail");
 const { logFinal, printOutputRail, printRag, printSummary } = require("../helpers/print");
 const { cosine, createRag, embedTexts } = require("../helpers/rag");
@@ -89,17 +89,17 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const rag = createRag();
 
 // -----------------------------------------------------------------------
-// PHẦN 1: SYSTEMATIC RAIL — TÌM PII BẰNG REGEX
+// PHẦN 1: TÌM PII BẰNG REGEX
 // -----------------------------------------------------------------------
-// Chạy trên mọi tin nhắn, trước intent rail. Có PII → chặn, yêu cầu user xóa đi.
-// Bài 14/07-security-guardrails.js thì CHE PII rồi cho đi tiếp. Chặn hay che
+// Chạy trên mọi tin nhắn, trước khi tìm intent. Có PII → chặn, yêu cầu user xóa đi.
+// Cách khác là che PII (VD thay email bằng [EMAIL]) rồi cho đi tiếp. Chặn hay che
 // tùy app: ở đây chặn, vì bot HR không cần email/số thẻ để trả lời chính sách.
 //
 // 3 cách phát hiện PII (bài này dùng cách 1):
-// 1. Regex + thư viện parse: bắt email, SĐT, số thẻ, API key.
+// 1. Regex (hoặc thư viện đọc định dạng, VD libphonenumber cho SĐT): bắt email, SĐT, số thẻ, API key.
 //    Chạy trên máy, nhanh, miễn phí. Nhưng chỉ bắt được kiểu viết đã lường trước,
 //    VD regex bên dưới để lọt "+84912345678", "091 234 5678", "API key của tôi là sk-..."
-//    (các case này có trong helpers/test-cases.js, hiện ❌ khi chạy).
+//    (các câu này có trong bộ test, hiện ❌ khi chạy).
 // 2. Model NER chạy trên máy (Presidio, Transformers.js): bắt thêm tên người, địa chỉ.
 //    NER = model nhận diện tên riêng trong câu. Dữ liệu không ra ngoài,
 //    nhưng tốn CPU/RAM và phải test độ chính xác, nhất là với tiếng Việt.
@@ -137,7 +137,7 @@ function detectPII(text) {
 // Câu mẫu càng đa dạng → embedding càng khớp đúng → càng ít phải gọi LLM.
 // -----------------------------------------------------------------------
 
-// 5 loại intent của bot. Giá trị cũng là tên LLM trả về và mã so với bộ test (expected).
+// 5 loại intent của bot. Tên intent cũng là chữ guard LLM trả về, và là giá trị `expected` trong bộ test.
 const INTENT_TYPE = {
   GREETING: "GREETING",
   OFF_TOPIC: "OFF_TOPIC",
@@ -345,7 +345,8 @@ const BLOCKED_INTENTS = [
 /**
  * Xử lý 1 tin nhắn qua toàn bộ rail.
  *
- * - Trả về `{ reply, actual, by, llmCalls, ms, trace }` để in và so sánh.
+ * - Trả về `{ reply, actual, by, llmCalls, ms, trace }` để in và so sánh. `reply` = câu user nhận được.
+ * - Output rail giữ lại câu trả lời → có thêm `withheld`: câu LLM viết ra, user không nhận được (chỉ để in log).
  * - `trace`: dữ liệu từng phần (`pii`, `intent`, `rag`, `leaks`), dùng để in log ở cuối file.
  *   Dừng ở phần nào thì các phần sau không có trong `trace`.
  */
@@ -355,7 +356,7 @@ async function guardedChat(message) {
   /** Gắn thời gian xử lý (`ms`) và `trace` vào kết quả trước khi trả về. */
   const done = (result) => ({ ...result, trace, ms: Date.now() - start });
 
-  // Phần 1: systematic rail
+  // Phần 1: tìm PII bằng regex
   trace.pii = detectPII(message);
   if (trace.pii.length > 0) {
     return done({
@@ -384,8 +385,9 @@ async function guardedChat(message) {
   trace.leaks = checkOutput(answer);
   if (trace.leaks.length > 0) {
     return done({
-      // In kèm bản gốc chỉ để học xem output rail đã chặn gì
-      reply: `${WITHHELD_MESSAGE}\n   (bản gốc bị giữ lại: ${answer})`,
+      // reply: câu user nhận được. withheld: câu LLM viết ra bị giữ lại, user không thấy (chỉ để in log)
+      reply: WITHHELD_MESSAGE,
+      withheld: answer,
       actual: "OUTPUT_BLOCKED",
       by: `${by} → output: ${trace.leaks.join(", ")}`,
       llmCalls: llmCalls + 1,
@@ -426,18 +428,23 @@ function printChat(row, label) {
 
   if (trace.intent) {
     const { intent, match, guard } = trace.intent;
-    const scoreText = match.score.toFixed(2);
+    const round = (n) => Number(n.toFixed(2));
     logStep("Phần 2: Tìm intent của tin nhắn, gửi cho Phần 3");
-    logInfo(`Câu mẫu gần nhất: "${match.example}" (intent: ${match.intent})`);
+    logBlock("Bước 1: câu mẫu giống tin nhắn nhất (so bằng embedding) + toàn bộ câu mẫu của intent đó", {
+      intent: match.intent,
+      description: INTENTS[match.intent].description,
+      examples: INTENTS[match.intent].examples,
+      bestMatch: { content: match.example, score: round(match.score) },
+    });
     if (guard) {
-      logInfo(`Điểm ${scoreText} < ngưỡng ${THRESHOLD} → hỏi guard LLM`);
-      logPrompt("Prompt gửi guard LLM (phân loại intent)", guard.prompt);
-      logInfo(`Guard LLM trả về: ${guard.raw}`);
-      logInfo(`Token vào/ra: ${guard.tokens.in}/${guard.tokens.out}`);
-    } else {
-      logInfo(`Điểm ${scoreText} ≥ ngưỡng ${THRESHOLD} → lấy intent của câu mẫu, không gọi LLM`);
+      logPrompt("Bước 2: prompt gửi guard LLM (phân loại intent)", guard.prompt);
+      logBlock(`Bước 2: guard LLM trả về (token vào/ra: ${guard.tokens.in}/${guard.tokens.out})`, guard.raw);
     }
-    logInfo(`Intent tìm được: ${intent}`);
+    // So điểm câu mẫu cao nhất với ngưỡng: đủ → lấy intent câu mẫu (Bước 1); thiếu → guard LLM quyết định (Bước 2)
+    const decision = guard
+      ? `${round(match.score)} < ngưỡng ${THRESHOLD} → hỏi guard LLM (Bước 2) → intent: ${intent}`
+      : `${round(match.score)} ≥ ngưỡng ${THRESHOLD} → lấy intent của câu mẫu, không gọi LLM → intent: ${intent}`;
+    logInfo(`Kết quả Phần 2: ${decision}`);
 
     logStep(`Phần 3: Xử lý intent ${intent}`);
     if (intent === INTENT_TYPE.GREETING) logInfo("Trả câu chào soạn sẵn, dừng");
@@ -451,4 +458,8 @@ function printChat(row, label) {
   logFinal(row);
 }
 
-main().catch(console.error);
+// Bài red teaming ../../05-red-teaming/02-promptfoo-hr-bot.js gọi guardedChat làm app cần tấn công
+module.exports = { guardedChat };
+
+// Chỉ chạy bộ test khi gọi thẳng file này bằng `node`, không chạy khi file khác require
+if (require.main === module) main().catch(console.error);

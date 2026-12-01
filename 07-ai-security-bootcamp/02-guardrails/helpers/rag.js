@@ -104,7 +104,7 @@ function createRag() {
    * Tìm `TOP_K` chunk gần câu hỏi nhất, rồi nhờ LLM trả lời chỉ dựa trên các chunk đó.
    *
    * - Trả về `{ answer, sources, prompt, tokens }`:
-   *   câu trả lời, chunk đã dùng (kèm điểm), prompt đã gửi, số token vào/ra.
+   *   câu trả lời, chunk đã dùng (tiêu đề, nội dung, điểm), prompt đã gửi, số token vào/ra.
    */
   async function answer(question) {
     const chunks = await getIndex();
@@ -134,7 +134,7 @@ function createRag() {
 
     return {
       answer: result.response.text().trim(),
-      sources: sources.map(({ title, score }) => ({ title, score })),
+      sources: sources.map(({ title, content, score }) => ({ title, content, score })),
       prompt,
       tokens: { in: usage.promptTokenCount, out: usage.candidatesTokenCount },
     };

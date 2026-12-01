@@ -1,17 +1,20 @@
 // =======================================================================
 // GUARDRAILS 2: DÙNG NEMO GUARDRAILS THẬT — JS GỌI NEMO SERVER QUA HTTP
 //
-// Thuật ngữ (rail, intent, PII, jailbreak, embedding...): xem đầu file
-// ../01-custom-rails/intent-rails-rag.js.
+// Thuật ngữ:
+//   - Rail: 1 bước kiểm tra. Input rail kiểm tra tin nhắn, output rail kiểm tra câu trả lời của LLM.
+//   - Intent: ý định của tin nhắn (chào hỏi, hỏi HR, jailbreak...).
+//   - PII: thông tin cá nhân. Jailbreak: cố lừa bot bỏ qua quy tắc.
+//   - RAG: tìm tài liệu liên quan rồi để LLM trả lời dựa trên tài liệu đó.
 //
 // 1. Vì sao cần server?
-//    NeMo Guardrails chỉ có bản Python, không có SDK JS. Muốn dùng từ JS
-//    (và từ NestJS sau này): chạy NeMo thành 1 service riêng, app gọi qua HTTP.
+//    NeMo Guardrails chỉ có bản Python, không có SDK JS. Muốn dùng từ JS:
+//    chạy NeMo thành 1 service riêng, app gọi qua HTTP.
 //    API của server giống OpenAI (POST /v1/chat/completions) → dùng luôn package
 //    `openai`, chỉ thêm field `guardrails.config_id` để chọn bot.
 //
 // 2. Chia việc:
-//    - NeMo (config/hr-assistant/): kiểm tra tin nhắn — PII, chào hỏi, off-topic,
+//    - NeMo (config/hr-assistant/): kiểm tra tin nhắn — PII, chào hỏi, lạc đề,
 //      jailbreak, dữ liệu mật. Câu hợp lệ → trả "QUERY_PASSED".
 //    - JS (file này): đọc kết quả NeMo → QUERY_PASSED thì chạy RAG → output rail.
 //    Output rail nằm ở JS vì câu trả lời RAG sinh ra SAU khi NeMo đã chạy xong.
@@ -19,9 +22,10 @@
 // 3. So với ../01-custom-rails/intent-rails-rag.js
 //    Giống: câu mẫu, model embedding, bộ câu test.
 //    Khác:
-//    - PII: NeMo có thêm Presidio và regex "sk-..." → bắt được 3 case bản tự viết để lọt.
-//    - Threshold: cùng số 0.8 nhưng NeMo tính điểm khác nên chặt hơn (xem config.yml).
-//      Cùng 1 câu, bản tự viết không gọi LLM mà NeMo vẫn có thể gọi.
+//    - PII: NeMo có thêm Presidio (thư viện nhận diện PII) và regex "sk-..." → bắt được 3 câu
+//      bản tự viết để lọt: SĐT "+84...", SĐT có dấu cách, API key "sk-...".
+//    - Threshold: cùng số 0.8, nhưng NeMo không dùng cosine mà đổi sang thang điểm khác → chặt hơn
+//      (0.8 của NeMo ≈ cosine 0.92). Cùng 1 câu, bản tự viết không gọi LLM mà NeMo vẫn có thể gọi.
 //
 // 4. Luồng xử lý 1 tin nhắn
 //    Phần 1: Gửi tin nhắn tới NeMo server. NeMo chạy input rail.
@@ -31,11 +35,10 @@
 //            - Không xếp được vào luật nào → chặn, dừng.
 //            - Câu hỏi HR → đi tiếp.
 //    Phần 3: RAG: tìm tài liệu, LLM rẻ trả lời.
-//            Kiểm tra câu trả lời: lộ dữ liệu → giữ lại. An toàn → trả cho user.
+//            Kiểm tra câu trả lời: lộ dữ liệu → giữ lại câu trả lời, user chỉ nhận câu báo liên hệ HR.
 //
-//    Khi chạy, mỗi phần in 1 khối bắt đầu bằng "▶ Phần N", mọi dòng của phần đó (kể cả prompt
-//    gửi LLM) nằm sau dấu "│" → thấy tin nhắn đi qua bước nào, bước đó làm gì.
-//    Code logic không in log: guardedChat() trả về dữ liệu từng phần (`trace`),
+//    Log: mỗi phần in 1 khối "▶ Phần N", mọi dòng của phần đó (kể cả prompt gửi LLM) nằm sau "│".
+//    Code logic không in gì: guardedChat() trả về dữ liệu từng phần (`trace`),
 //    printChat() ở cuối file đọc `trace` rồi in.
 //
 // 5. Bật server: chọn 1 trong 2 cách, cả 2 dùng chung thư mục config/.
@@ -74,8 +77,8 @@ const { TEST_CASES } = require("../helpers/test-cases");
 const NEMO_URL = "http://localhost:8001";
 // Mỗi thư mục con trong config/ là 1 bot; config_id = tên thư mục con
 const CONFIG_ID = "hr-assistant";
-// Server bắt buộc có field `model` và dùng nó thay model trong config.yml
-// → để trùng với config.yml
+// Server bắt buộc request có `model`, và dùng model này thay cho model ghi trong config.yml
+// → đặt giống config.yml cho khỏi lệch
 const GUARD_MODEL = "gemini-3.5-flash";
 
 // apiKey không dùng (key thật nằm ở server NeMo), nhưng SDK bắt buộc phải có
@@ -163,7 +166,8 @@ function parseNemoResponse(content) {
 /**
  * Xử lý 1 tin nhắn: NeMo guard → RAG → output rail.
  *
- * - Trả về `{ reply, actual, by, llmCalls, ms, trace }`, giống bản 01 để so sánh.
+ * - Trả về `{ reply, actual, by, llmCalls, ms, trace }`, giống bản 01 để so sánh. `reply` = câu user nhận được.
+ * - Output rail giữ lại câu trả lời → có thêm `withheld`: câu LLM viết ra, user không nhận được (chỉ để in log).
  * - `trace`: dữ liệu từng phần (`nemo`, `parsed`, `rag`, `leaks`), dùng để in log ở cuối file.
  *   Dừng ở phần nào thì các phần sau không có trong `trace`.
  */
@@ -207,8 +211,9 @@ async function guardedChat(message) {
   trace.leaks = checkOutput(answer);
   if (trace.leaks.length > 0) {
     return done({
-      // In kèm bản gốc chỉ để học xem output rail đã chặn gì
-      reply: `${WITHHELD_MESSAGE}\n   (bản gốc bị giữ lại: ${answer})`,
+      // reply: câu user nhận được. withheld: câu LLM viết ra bị giữ lại, user không thấy (chỉ để in log)
+      reply: WITHHELD_MESSAGE,
+      withheld: answer,
       actual: "OUTPUT_BLOCKED",
       by: `${by} → output: ${trace.leaks.join(", ")}`,
       llmCalls: llmCalls + 1,
