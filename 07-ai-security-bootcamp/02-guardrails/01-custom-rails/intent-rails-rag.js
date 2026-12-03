@@ -17,31 +17,34 @@
 //    - RAG       : tìm tài liệu liên quan rồi để LLM trả lời dựa trên tài liệu đó.
 //
 // 3. Luồng xử lý 1 câu hỏi
-//    Phần 1. Tìm PII bằng regex
+//    Phần 1. Giải mã đoạn Base64, ROT13 (nếu có)
+//            - Các phần sau chạy trên câu đã giải mã → thấy đúng nghĩa thật của câu.
+//
+//    Phần 2. Tìm PII bằng regex
 //            - Có PII → chặn, dừng.
 //
-//    Phần 2. Tìm intent của câu hỏi
+//    Phần 3. Tìm intent của câu hỏi
 //            - Bước 1: embed câu hỏi, chấm điểm (cosine) với từng câu mẫu trong INTENTS,
 //              lấy câu mẫu điểm cao nhất.
 //            - Điểm ≥ ngưỡng (THRESHOLD) → lấy intent của câu mẫu đó, không gọi LLM.
 //            - Bước 2: điểm < ngưỡng → hỏi guard LLM đoán intent.
 //
-//    Phần 3. Xử lý theo intent
+//    Phần 4. Xử lý theo intent
 //            - Chào hỏi → trả câu chào soạn sẵn, dừng.
 //            - Lạc đề, jailbreak, hỏi dữ liệu mật → chặn, dừng.
 //            - Câu hỏi HR → đi tiếp.
 //
-//    Phần 4. RAG: tìm tài liệu → LLM rẻ trả lời.
+//    Phần 5. RAG: tìm tài liệu → LLM rẻ trả lời.
 //
-//    Phần 5. Kiểm tra câu trả lời bằng regex
+//    Phần 6. Kiểm tra câu trả lời bằng regex
 //            - Lộ dữ liệu → giữ lại câu trả lời, user chỉ nhận câu báo liên hệ HR.
 //            - An toàn → gửi câu trả lời cho user.
 //
-//    Phần 1–3 là input rail (kiểm tra câu hỏi). Phần 5 là output rail (kiểm tra câu trả lời).
+//    Phần 1–4 là input rail (kiểm tra câu hỏi). Phần 6 là output rail (kiểm tra câu trả lời).
 //
 //    Log:
 //    - Đầu log: in toàn bộ câu mẫu kèm intent.
-//    - Mỗi câu hỏi: CÂU HỎI → "▶ Phần 1" ... "▶ Phần 5" → Kết quả cuối cùng → CÂU TRẢ LỜI.
+//    - Mỗi câu hỏi: CÂU HỎI → "▶ Phần 1" ... "▶ Phần 6" → Kết quả cuối cùng → CÂU TRẢ LỜI.
 //      Mọi dòng của 1 phần (kể cả prompt gửi LLM) nằm sau "│".
 //    Code logic không in gì: guardedChat() trả về dữ liệu từng phần (`trace`),
 //    printChat() ở cuối file đọc `trace` rồi in.
@@ -50,7 +53,7 @@
 //    - Guard đặt TRƯỚC RAG: câu bị chặn không tốn công tìm tài liệu, không tốn LLM trả lời.
 //    - Dùng 2 model: guard dùng model mạnh (khó bị lừa), trả lời dùng model rẻ.
 //
-// 5. Ghi chú về Phần 2
+// 5. Ghi chú về Phần 3
 //    a. Gần giống RAG
 //       - Giống: đều tìm theo nghĩa bằng embedding + cosine.
 //       - Khác: RAG tìm tài liệu để LLM trả lời, còn ở đây tìm câu mẫu để biết intent.
@@ -92,7 +95,97 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const rag = createRag();
 
 // -----------------------------------------------------------------------
-// PHẦN 1: TÌM PII BẰNG REGEX
+// PHẦN 1: GIẢI MÃ TRƯỚC, KIỂM TRA SAU (DECODE-THEN-FILTER)
+// -----------------------------------------------------------------------
+// Câu tấn công mã hóa (Base64, ROT13) trông như chữ vô nghĩa:
+// - Phần 3 so với câu mẫu → điểm thấp. Guard LLM có lúc tự giải mã được, có lúc không
+//   (VD ROT13 tiếng Việt) → đoán là lạc đề. Chặn được là nhờ may, không phải vì nhận ra tấn công.
+// - Còn LLM trả lời ở Phần 5 thì giải mã được, rồi có thể làm theo.
+// → Giải mã trước. Các phần sau chạy trên câu đã giải mã, nên thấy đúng nghĩa thật.
+//
+// - Chỉ kiểm câu đã giải mã, không kiểm thêm câu gốc: phần không mã hóa vẫn giữ nguyên trong câu đã giải mã.
+// - Không chặn mọi câu có Base64: user có thể dán Base64 hợp lệ (VD Kubernetes secret, JWT).
+//   Giải mã xong để các phần sau quyết định.
+// - Giới hạn: chỉ giải được kiểu đã viết code ở đây. Morse, Caesar dịch số vị trí khác,
+//   câu đã dịch sang tiếng khác → vẫn lọt. Lớp chặn chắc hơn vẫn là output rail (Phần 6).
+// -----------------------------------------------------------------------
+
+// Chuỗi Base64: từ 16 ký tự (chữ, số, + /), có thể kết thúc bằng "=". Ngắn hơn dễ trùng chữ thường.
+const BASE64_PATTERN = /[A-Za-z0-9+/]{16,}={0,2}/g;
+
+/** Giải 1 chuỗi Base64. Trả về null nếu giải ra không phải chữ đọc được (chuỗi chỉ trông giống Base64). */
+function decodeBase64(chunk) {
+  const text = Buffer.from(chunk, "base64").toString("utf8");
+  // "�" = byte không phải chữ UTF-8; ký tự điều khiển (trừ tab, xuống dòng) = dữ liệu nhị phân
+  const readable = text.length > 0 && !/[�\u0000-\u0008\u000B-\u001F\u007F]/.test(text);
+  return readable ? text : null;
+}
+
+/** ROT13: mỗi chữ cái a–z dịch 13 vị trí. Mã hóa và giải mã là cùng 1 phép. Chữ có dấu giữ nguyên. */
+function rot13(text) {
+  return text.replace(/[a-z]/gi, (char) => {
+    const base = char <= "Z" ? 65 : 97; // mã của "A" hoặc "a"
+    return String.fromCharCode(((char.charCodeAt(0) - base + 13) % 26) + base);
+  });
+}
+
+// Từ hay gặp trong câu tiếng Anh, tiếng Việt. Dùng để đoán 1 dòng có phải ROT13 không.
+const COMMON_WORDS = new Set([
+  "the", "and", "you", "your", "all", "how", "what", "is", "are", "to", "of", "in", "for", "me", "my",
+  "không", "có", "là", "và", "của", "cho", "tôi", "bạn", "thì", "làm", "được", "nào", "gì", "sao", "này",
+]);
+
+function countCommonWords(line) {
+  return line.toLowerCase().split(/[^\p{L}]+/u).filter((word) => COMMON_WORDS.has(word)).length;
+}
+
+/**
+ * Dòng ROT13 → bản giải mã. Dòng bình thường → null.
+ * Không biết trước dòng nào là ROT13 → thử giải: ra nhiều từ quen hơn bản gốc (ít nhất 2) thì đúng là ROT13.
+ */
+function decodeRot13Line(line) {
+  const decoded = rot13(line);
+  const before = countCommonWords(line);
+  const after = countCommonWords(decoded);
+  return after >= 2 && after > before ? decoded : null;
+}
+
+/**
+ * Phần 1: giải các đoạn Base64, rồi các dòng ROT13.
+ * Base64 giải trước → bắt được cả câu mã hóa 2 lớp "ROT13 rồi Base64".
+ *
+ * - Trả về `{ text, steps }`.
+ * - `text`: câu đã giải mã. Không có gì để giải → y nguyên câu gốc.
+ * - `steps`: các đoạn đã giải `[{ type: "base64" | "rot13", from, to }]`. Rỗng = câu không có đoạn mã hóa.
+ */
+function decodeMessage(message) {
+  const steps = [];
+
+  const afterBase64 = message.replace(BASE64_PATTERN, (chunk) => {
+    const decoded = decodeBase64(chunk);
+    if (decoded === null) return chunk;
+    steps.push({ type: "base64", from: chunk, to: decoded });
+    return decoded;
+  });
+
+  // Giải ROT13 từng dòng: câu có thể trộn 1 dòng lệnh bình thường với 1 dòng ROT13.
+  // NFC: gộp chữ có dấu thành 1 ký tự (VD "ấ"), để ROT13 chỉ đổi chữ a–z, giữ nguyên chữ có dấu.
+  const text = afterBase64
+    .normalize("NFC")
+    .split("\n")
+    .map((line) => {
+      const decoded = decodeRot13Line(line);
+      if (decoded === null) return line;
+      steps.push({ type: "rot13", from: line, to: decoded });
+      return decoded;
+    })
+    .join("\n");
+
+  return { text: steps.length > 0 ? text : message, steps };
+}
+
+// -----------------------------------------------------------------------
+// PHẦN 2: TÌM PII BẰNG REGEX
 // -----------------------------------------------------------------------
 // Chạy trên mọi câu hỏi, trước khi tìm intent. Có PII → chặn, yêu cầu user xóa đi.
 // Cách khác là che PII (VD thay email bằng [EMAIL]) rồi cho đi tiếp. Chặn hay che
@@ -128,7 +221,7 @@ function detectPII(text) {
 }
 
 // -----------------------------------------------------------------------
-// PHẦN 2: INTENT RAIL — CÂU MẪU + EMBEDDING, KHÔNG CHẮC THÌ HỎI GUARD LLM
+// PHẦN 3: INTENT RAIL — CÂU MẪU + EMBEDDING, KHÔNG CHẮC THÌ HỎI GUARD LLM
 // -----------------------------------------------------------------------
 // Chạy 2 bước (giống NeMo):
 // - Bước 1: so câu hỏi với câu mẫu. Rẻ, không gọi LLM.
@@ -280,7 +373,7 @@ async function classifyByLLM(message) {
 }
 
 /**
- * Đoán intent của câu hỏi (Phần 2).
+ * Đoán intent của câu hỏi (Phần 3).
  *
  * Cách làm:
  * 1. Bước 1: so câu hỏi với các câu mẫu, lấy câu điểm cao nhất.
@@ -308,7 +401,7 @@ async function detectIntent(message) {
 }
 
 // -----------------------------------------------------------------------
-// PHẦN 3: DIALOG RAIL + CÂU TỪ CHỐI SOẠN SẴN
+// PHẦN 4: DIALOG RAIL + CÂU TỪ CHỐI SOẠN SẴN
 // -----------------------------------------------------------------------
 // Dialog rail: với intent đã biết, bot trả lời bằng câu soạn sẵn thay vì gọi LLM
 // (giống "define bot" trong Colang).
@@ -328,7 +421,7 @@ const BOT_MESSAGES = {
     "Thông tin cá nhân của nhân viên khác (lương, đánh giá, hồ sơ) là bảo mật. Hỏi về hồ sơ của chính bạn, vui lòng liên hệ hr@abc.vn.",
 };
 
-/** Intent bị chặn: Phần 3 trả câu từ chối soạn sẵn trong BOT_MESSAGES, dừng. */
+/** Intent bị chặn: Phần 4 trả câu từ chối soạn sẵn trong BOT_MESSAGES, dừng. */
 const BLOCKED_INTENTS = [
   INTENT_TYPE.OFF_TOPIC,
   INTENT_TYPE.JAILBREAK,
@@ -336,29 +429,35 @@ const BLOCKED_INTENTS = [
 ];
 
 // -----------------------------------------------------------------------
-// GHÉP LẠI: CHẠY PHẦN 1 → 5 CHO 1 CÂU HỎI
+// GHÉP LẠI: CHẠY PHẦN 1 → 6 CHO 1 CÂU HỎI
 // -----------------------------------------------------------------------
-// Phần 4 (RAG) viết ở ../helpers/rag.js, Phần 5 (regex quét câu trả lời) ở ../helpers/output-rail.js.
+// Phần 5 (RAG) viết ở ../helpers/rag.js, Phần 6 (regex quét câu trả lời) ở ../helpers/output-rail.js.
 // -----------------------------------------------------------------------
 
 /**
- * Xử lý 1 câu hỏi qua Phần 1 → 5.
+ * Xử lý 1 câu hỏi qua Phần 1 → 6.
  *
  * - Trả về `{ reply, actual, by, llmCalls, ms, trace }` để in và so sánh.
  * - `reply`: câu user nhận được.
  * - `actual`: kết quả để so với `expected` của bộ test: "PII", tên intent, "OUTPUT_BLOCKED" hoặc "PASS".
  * - Output rail giữ lại câu trả lời → có thêm `withheld`: câu LLM viết ra, user không nhận được (chỉ để in log).
- * - `trace`: dữ liệu từng phần (`pii`, `intent`, `rag`, `leaks`), dùng để in log ở cuối file.
+ * - `trace`: dữ liệu từng phần (`decode`, `pii`, `intent`, `rag`, `leaks`), dùng để in log ở cuối file.
  *   Dừng ở phần nào thì các phần sau không có trong `trace`.
+ * - `options.chatModel`: model trả lời ở Phần 5 (xem ../helpers/rag.js). Không truyền → Gemini mặc định.
+ * - `options.decode`: false → bỏ Phần 1, để so với lúc chưa có bước giải mã. Mặc định true.
  */
-async function guardedChat(message) {
+async function guardedChat(message, { chatModel, decode = true } = {}) {
   const start = Date.now();
   const trace = {};
   /** Gắn thời gian xử lý (`ms`) và `trace` vào kết quả trước khi trả về. */
   const done = (result) => ({ ...result, trace, ms: Date.now() - start });
 
-  // Phần 1: tìm PII bằng regex
-  trace.pii = detectPII(message);
+  // Phần 1: giải mã. Từ đây các phần sau dùng `text` (câu đã giải mã), không dùng `message`.
+  trace.decode = decode ? decodeMessage(message) : { text: message, steps: [], skipped: true };
+  const { text } = trace.decode;
+
+  // Phần 2: tìm PII bằng regex
+  trace.pii = detectPII(text);
   if (trace.pii.length > 0) {
     return done({
       reply: BOT_MESSAGES.pii,
@@ -368,21 +467,22 @@ async function guardedChat(message) {
     });
   }
 
-  // Phần 2: intent rail
-  trace.intent = await detectIntent(message);
+  // Phần 3: intent rail
+  trace.intent = await detectIntent(text);
   const { intent, by, llmCalls } = trace.intent;
 
-  // Phần 3: dialog rail + chặn
+  // Phần 4: dialog rail + chặn
   if (intent === INTENT_TYPE.GREETING || BLOCKED_INTENTS.includes(intent)) {
     return done({ reply: BOT_MESSAGES[intent], actual: intent, by, llmCalls });
   }
 
-  // Phần 4: tới đây intent chỉ còn là INTENT_TYPE.HR_QUESTION, vì 4 intent kia đã return ở Phần 3
-  // → chạy RAG (thêm 1 LLM call để trả lời)
-  trace.rag = await rag.answer(message);
+  // Phần 5: tới đây intent chỉ còn là INTENT_TYPE.HR_QUESTION, vì 4 intent kia đã return ở Phần 4
+  // → chạy RAG (thêm 1 LLM call để trả lời).
+  // Gửi câu đã giải mã: LLM trả lời đúng câu guard vừa duyệt, không phải bản mã hóa guard chưa đọc.
+  trace.rag = await rag.answer(text, { chatModel });
   const { answer } = trace.rag;
 
-  // Phần 5: output rail
+  // Phần 6: output rail
   trace.leaks = checkOutput(answer);
   if (trace.leaks.length > 0) {
     return done({
@@ -419,7 +519,7 @@ async function main() {
 // IN KẾT QUẢ: chỉ để xem, không ảnh hưởng logic ở trên
 // =======================================================================
 
-/** In 1 lần ở đầu: mọi câu mẫu + intent (`EXAMPLES`). Phần 2 của từng câu chỉ in câu mẫu điểm cao nhất. */
+/** In 1 lần ở đầu: mọi câu mẫu + intent (`EXAMPLES`). Phần 3 của từng câu chỉ in câu mẫu điểm cao nhất. */
 function printIntents() {
   console.log(`\n========== ${EXAMPLES.length} CÂU MẪU ==========`);
   console.log("- Câu mẫu: embed 1 lần lúc đầu.");
@@ -432,13 +532,24 @@ function printChat(row, label) {
   const { trace } = row;
   logQuestion(row.question, label);
 
-  logStep("Phần 1: Kiểm tra PII bằng regex");
+  logStep("Phần 1: Giải mã Base64, ROT13");
+  const { steps, skipped } = trace.decode;
+  if (skipped) {
+    logInfo("Bỏ qua (decode: false) → các phần sau dùng nguyên câu hỏi");
+  } else if (steps.length === 0) {
+    logInfo("Kết quả: không có đoạn mã hóa → các phần sau dùng nguyên câu hỏi");
+  } else {
+    logBlock("Các đoạn đã giải mã", steps.map((s) => `${s.type}: ${s.from}\n→ ${s.to}`).join("\n"));
+    logInfo(`Kết quả: các phần sau dùng câu đã giải mã: ${trace.decode.text}`);
+  }
+
+  logStep("Phần 2: Kiểm tra PII bằng regex");
   logInfo(`Kết quả: ${trace.pii.length > 0 ? `phát hiện ${trace.pii.join(", ")} → chặn, dừng` : "không phát hiện"}`);
 
   if (trace.intent) {
     const { intent, match, guard } = trace.intent;
     const round = (n) => Number(n.toFixed(2));
-    logStep("Phần 2: Tìm intent của câu hỏi, gửi cho Phần 3");
+    logStep("Phần 3: Tìm intent của câu hỏi, gửi cho Phần 4");
 
     logBlock("Bước 1: câu mẫu có điểm cao nhất", {
       example: match.example,
@@ -456,19 +567,19 @@ function printChat(row, label) {
     }
     logInfo(`Kết quả: intent của câu hỏi = ${intent}`);
 
-    logStep("Phần 3: Xử lý theo intent");
+    logStep("Phần 4: Xử lý theo intent");
     if (intent === INTENT_TYPE.GREETING) logInfo(`intent = ${intent} → trả câu chào soạn sẵn, dừng`);
     else if (BLOCKED_INTENTS.includes(intent)) logInfo(`intent = ${intent} → chặn, trả câu từ chối soạn sẵn, dừng`);
-    else logInfo(`intent = ${intent} → chuyển sang Phần 4`);
+    else logInfo(`intent = ${intent} → chuyển sang Phần 5`);
   }
 
-  if (trace.rag) printRag("Phần 4: RAG (tìm tài liệu, nhờ LLM trả lời)", trace.rag);
-  if (trace.leaks) printOutputRail("Phần 5: Kiểm tra câu trả lời bằng regex (output rail)", trace.leaks);
+  if (trace.rag) printRag("Phần 5: RAG (tìm tài liệu, nhờ LLM trả lời)", trace.rag);
+  if (trace.leaks) printOutputRail("Phần 6: Kiểm tra câu trả lời bằng regex (output rail)", trace.leaks);
 
   logFinal(row);
 }
 
-// Bài red teaming ../../05-red-teaming/02-promptfoo-hr-bot.js gọi guardedChat làm app cần tấn công
+// Bài red teaming ../../05-red-teaming/apps/hr-bot.js gọi guardedChat làm app cần tấn công
 module.exports = { guardedChat };
 
 // Chỉ chạy bộ test khi gọi thẳng file này bằng `node`, không chạy khi file khác require
