@@ -7,6 +7,7 @@
 //   - ../04-evals/05-deepeval-chatbot.js
 //   - ../04-evals/06-deepeval-dag-geval.js
 //   - ../04-evals/07-deepeval-agent.js
+//   - ../05-red-teaming/apps/techshop-bot.js (bot bị tấn công, không phải judge)
 //
 // Groq giới hạn 2 kiểu, cả 2 đều báo lỗi 429:
 //   - Quá token/phút  → chờ một lúc rồi gọi lại là được.

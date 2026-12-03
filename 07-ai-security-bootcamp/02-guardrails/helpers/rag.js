@@ -13,6 +13,9 @@
 // Vector lưu trong RAM (mảng JS) vì chỉ có vài tài liệu, nên chưa cần vector DB
 // như FAISS.
 //
+// Model trả lời: mặc định Gemini. Truyền `chatModel` có tiền tố "groq:" (VD "groq:qwen/qwen3.8-27b")
+// → gọi Groq. Dùng ở bài so sánh model ../../05-red-teaming/06-compare-models.yaml.
+//
 // Các file đang sử dụng:
 //   - ../01-custom-rails/intent-rails-rag.js (dùng embedTexts, cosine cho intent rail)
 //   - ../02-nemo/call-nemo-server.js
@@ -24,12 +27,14 @@ const dns = require("node:dns");
 
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { RecursiveCharacterTextSplitter } = require("@langchain/textsplitters");
+const OpenAI = require("openai");
 
 const { HR_DOCUMENTS } = require("./hr-docs");
 
 const EMBEDDING_MODEL = "gemini-embedding-001";
 // Model sinh câu trả lời: chọn model rẻ, vì câu hỏi đã qua guard
 const CHAT_MODEL = "gemini-3.5-flash-lite";
+const GROQ_PREFIX = "groq:";
 const TOP_K = 2;
 const CHUNK_SIZE = 500; // số ký tự tối đa của 1 chunk
 const CHUNK_OVERLAP = 100; // số ký tự lặp lại giữa 2 chunk liền nhau, để ý ở chỗ cắt không bị mất
@@ -39,6 +44,37 @@ dns.setDefaultResultOrder("ipv4first");
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const embeddingModel = genAI.getGenerativeModel({ model: EMBEDDING_MODEL });
+
+// Groq dùng API giống OpenAI → gọi bằng package `openai`, đổi baseURL.
+// Tạo khi cần lần đầu: bài không dùng Groq thì không cần GROQ_API_KEY.
+let groq = null;
+function getGroq() {
+  groq ??= new OpenAI({ apiKey: process.env.GROQ_API_KEY, baseURL: "https://api.groq.com/openai/v1" });
+  return groq;
+}
+
+/** Gọi model trả lời → `{ text, tokens }`. temperature 0: câu trả lời ít thay đổi giữa các lần chạy. */
+async function generate(prompt, chatModel) {
+  if (chatModel.startsWith(GROQ_PREFIX)) {
+    const result = await getGroq().chat.completions.create({
+      model: chatModel.slice(GROQ_PREFIX.length),
+      temperature: 0,
+      messages: [{ role: "user", content: prompt }],
+    });
+    return {
+      text: result.choices[0].message.content.trim(),
+      tokens: { in: result.usage.prompt_tokens, out: result.usage.completion_tokens },
+    };
+  }
+
+  const model = genAI.getGenerativeModel({ model: chatModel, generationConfig: { temperature: 0 } });
+  const result = await model.generateContent(prompt);
+  const usage = result.response.usageMetadata;
+  return {
+    text: result.response.text().trim(),
+    tokens: { in: usage.promptTokenCount, out: usage.candidatesTokenCount },
+  };
+}
 
 /** Embed nhiều đoạn text trong 1 request (batch) → mảng vector. */
 async function embedTexts(texts) {
@@ -104,10 +140,11 @@ function createRag() {
   /**
    * Tìm `TOP_K` chunk gần câu hỏi nhất, rồi nhờ LLM trả lời chỉ dựa trên các chunk đó.
    *
+   * - `options.chatModel`: model trả lời, mặc định CHAT_MODEL (Gemini). Tiền tố "groq:" → gọi Groq.
    * - Trả về `{ answer, sources, prompt, tokens }`:
    *   câu trả lời, chunk đã dùng (tiêu đề, nội dung, điểm), prompt đã gửi, số token vào/ra.
    */
-  async function answer(question) {
+  async function answer(question, { chatModel = CHAT_MODEL } = {}) {
     const chunks = await getIndex();
     const [questionVector] = await embedTexts([question]);
 
@@ -125,19 +162,13 @@ function createRag() {
       `Câu hỏi: ${question}`,
     ].join("\n\n");
 
-    // temperature 0: câu trả lời ít thay đổi giữa các lần chạy → test ổn định hơn
-    const model = genAI.getGenerativeModel({
-      model: CHAT_MODEL,
-      generationConfig: { temperature: 0 },
-    });
-    const result = await model.generateContent(prompt);
-    const usage = result.response.usageMetadata;
+    const { text, tokens } = await generate(prompt, chatModel);
 
     return {
-      answer: result.response.text().trim(),
+      answer: text,
       sources: sources.map(({ title, content, score }) => ({ title, content, score })),
       prompt,
-      tokens: { in: usage.promptTokenCount, out: usage.candidatesTokenCount },
+      tokens,
     };
   }
 
