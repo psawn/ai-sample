@@ -2,6 +2,8 @@
 // HƯỚNG DẪN: SQL AGENT — HỎI BẰNG TIẾNG ANH, MODEL VIẾT SQL, CHẠY TRÊN DB THẬT
 // =======================================================================
 //
+// Mục đích: cho model viết SQL từ câu hỏi tiếng Anh và chạy trên DB thật để biết đúng sai.
+//
 // 1. LUỒNG HOẠT ĐỘNG:
 //    - Cung cấp schema (cột, kiểu dữ liệu) và câu hỏi -> Model tự viết câu lệnh SQL.
 //    - Schema chỉ có tên + kiểu dữ liệu thường dễ khiến model đoán sai -> Cần kèm ví dụ giá trị thực tế.
@@ -20,6 +22,12 @@
 //
 // 4. LƯU Ý KHI CHẠY MODEL NHỎ (như Qwen3 8B):
 //    - Model nhỏ rất dễ viết SQL sai ngữ cảnh -> Phải thực thi trên Database thật để kiểm chứng đúng sai.
+//
+// Luồng chạy main(): hỏi cầu thủ lương cao nhất trong bảng nba_roster:
+//   1. Schema chỉ có tên cột -> SQL dễ sai (salary là chuỗi "$...").
+//   2. Schema kèm ví dụ giá trị -> model biết phải bóc "$" và ",".
+//   3. Ép trả JSON { sql_query } -> dễ lấy SQL nhưng dễ sai hơn.
+//   4. Chạy SQL bước 3 trên Postgres -> đáp án đúng: Stephen Curry, $51,915,615.
 // =======================================================================
 
 require("dotenv").config();

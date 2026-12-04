@@ -2,6 +2,8 @@
 // DEMO: HUMAN-IN-THE-LOOP & CHECKPOINT TRÊN POSTGRES
 // =======================================================================
 //
+// Mục đích: cho người xem và sửa state giữa chừng, và chạy tiếp được cả khi đã tắt chương trình.
+//
 // Mô tả demo (không dùng LLM):
 // - 3 node chỉ log ra console: không gọi API, không cần key, không có response từ model.
 // - input "hello world" viết cứng trong code. Người dùng chỉ nhập feedback.
@@ -30,6 +32,12 @@
 //   Thử resume: khi được hỏi feedback, bấm Ctrl+C để thoát -> chạy lại với ID đã in ra.
 //   -> Graph chạy tiếp từ chỗ dừng, không chạy lại step_1, vì state đã lưu trong Postgres.
 //      (MemorySaver chỉ lưu trên RAM, tắt chương trình là mất.)
+//
+// Luồng chạy main() (thread mới):
+//   1. Chạy từ đầu: step_1 chạy -> dừng trước human_feedback -> in next = [human_feedback].
+//   2. Bạn nhập feedback -> updateState ghi vào user_feedback.
+//   3. In state sau khi sửa, next = [step_3].
+//   4. Chạy tiếp tới END -> in lịch sử checkpoint (cũ -> mới).
 //
 // =======================================================================
 // ĐỌC THÊM: 4 BẢNG TRONG POSTGRES (nên chạy thử 1 lần rồi mới đọc)

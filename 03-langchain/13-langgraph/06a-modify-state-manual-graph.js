@@ -1,10 +1,12 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 6: SỬA STATE TRƯỚC KHI CHẠY TIẾP - BẢN DỰNG GRAPH BẰNG TAY
 //
+// Mục đích: sửa tham số tool call trước khi cho agent chạy tool.
+//
 // Graph dừng trước node "action". Ta sửa state đã lưu rồi mới cho chạy tiếp.
 // Ví dụ: Model định tìm "weather in LA" (Los Angeles) -> đổi thành Louisiana.
 //
-// Luồng:
+// Luồng chạy main():
 // 1. stream() tới khi dừng trước node "action".
 // 2. getState() -> lấy message cuối, sửa tool_calls, giữ nguyên id.
 // 3. updateState() -> message cùng id bị thay thế, không tạo message mới
@@ -12,6 +14,9 @@
 // 4. stream(null) -> chạy tiếp với tool call đã sửa.
 //
 // Dùng Agent ở helpers/agent-with-interrupt.js. Bản createAgent: 06b-modify-state-create-agent.js.
+//
+// Kỳ vọng: in tool call ban đầu (LA), tool call sau khi sửa (Louisiana),
+// rồi agent trả lời thời tiết Louisiana.
 // =======================================================================
 
 require("../../_shared/polyfill");

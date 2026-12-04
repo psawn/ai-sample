@@ -1,6 +1,8 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 6: CẮT MARKDOWN THEO HEADING
 //
+// Mục đích: cắt Markdown theo mục, mỗi chunk biết mình thuộc heading nào.
+//
 // 1. Tách văn bản theo dòng heading (#, ##, ###...).
 // 2. Gắn các heading đang áp dụng vào metadata của mỗi chunk.
 //

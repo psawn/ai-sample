@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: CHỌN NHÁNH SONG SONG BẰNG ĐIỀU KIỆN (CONDITIONAL FAN-OUT)
 //
+// Mục đích: chọn lúc chạy nhánh nào sẽ chạy song song, thay vì nối cố định.
+//
 // Không dùng LLM, không cần API key.
 // Mỗi node đợi 1 giây (giả làm gọi API), rồi thêm 1 chuỗi vào mảng `aggregate`.
 //
@@ -22,6 +24,11 @@
 //    (Bài 06 phải gộp nhánh vì b -> b2 dài hơn c, 2 nhánh xong ở 2 bước khác nhau.)
 //
 // Thứ tự chạy mỗi lần: bước 1: a -> bước 2: 2 nhánh được chọn -> bước 3: e  -> ~3 giây.
+//
+// Luồng chạy main(): chạy graph 2 lần
+//   1. which = "bc" -> aggregate có a, b, c, e.
+//   2. which = "cd" -> aggregate có a, c, d, e.
+//   Mỗi lần ~3 giây.
 // =======================================================================
 
 require("../../_shared/polyfill");

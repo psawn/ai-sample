@@ -1,12 +1,13 @@
 // =======================================================================
 // EMBEDDING - TẠO VECTOR CHO DANH SÁCH CON VẬT
 //
+// Mục đích: lần đầu đổi text thành vector để xem embedding trông thế nào.
 // Embedding: đổi text thành vector số. Text giống nghĩa -> vector gần nhau.
 //
-// Flow:
-// 1. Đọc animal.json (mảng text).
-// 2. Embed từng mục.
-// 3. Lưu ra animal-embeddings.json: [{ text, embedding }].
+// Luồng chạy main():
+//   1. Đọc animal.json (mảng text).
+//   2. Embed tuần tự từng mục bằng gemini-embedding-001.
+//   3. Lưu ra animal-embeddings.json: [{ text, embedding }] -> mỗi vector 3072 số.
 // =======================================================================
 
 require("dotenv").config();

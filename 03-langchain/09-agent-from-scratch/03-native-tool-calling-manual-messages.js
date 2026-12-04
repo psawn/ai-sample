@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENT FROM SCRATCH - BƯỚC 3: NATIVE TOOL CALLING (CÁCH MỚI) - TỰ DỰNG MESSAGES
 //
+// Mục đích: làm lại agent của 02 bằng tool calling có sẵn của model, bỏ regex đọc text.
+//
 // Giải lại bài tính tổng cân nặng 2 con chó, bằng Native Tool Calling thay vì ReAct.
 //
 // Khác ReAct (helpers/agent.js, 02-react-auto-loop.js):
@@ -10,6 +12,10 @@
 // - Không cần tắt thinking.
 //
 // Bản dựng message bằng ChatPromptTemplate: 04-native-tool-calling-prompt-template.js.
+//
+// Luồng chạy main(): cùng câu hỏi như 01 -> query() lặp:
+// model trả tool_calls -> code chạy tool -> gửi ToolMessage lại -> tới khi model trả text
+// -> kỳ vọng tổng 57 lbs. In các message từng vòng.
 // =======================================================================
 
 require("../../_shared/polyfill");

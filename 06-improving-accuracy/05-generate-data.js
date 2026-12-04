@@ -26,6 +26,12 @@
 //   node 06-improving-accuracy/05-generate-data.js        -> 10 lượt (mặc định)
 //   node 06-improving-accuracy/05-generate-data.js 3      -> 3 lượt (chạy thử cho nhanh)
 // Mỗi lượt cho tối đa 2 cặp. Kết quả: data/training_data/generated_queries.jsonl
+//
+// Luồng chạy main():
+//   1. Demo: từ 1 ví dụ, model viết 2 SQL mới, chạy thử từng câu.
+//   2. Demo: model đặt câu hỏi cho SQL chạy được.
+//   3. Sinh thật: mỗi lượt lấy 3 ví dụ ngẫu nhiên -> tối đa 2 cặp, ghi vào file.
+//   4. In số cặp đã lưu và bước tiếp theo (06-filter-data.js).
 // =======================================================================
 
 require("dotenv").config();

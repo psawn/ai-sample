@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: RETRIEVAL - TRUY VẤN & HỎI ĐÁP BẰNG RAG
 //
+// Mục đích: so 4 cách hỏi đáp trên dữ liệu đã nạp ở file 02, từ không RAG tới Agentic RAG.
+//
 // Tiền đề: Đã chạy file nạp dữ liệu (ingestion) trước đó.
 //
 // So sánh 4 phương pháp:
@@ -17,6 +19,10 @@
 // Khác biệt chính:
 // - Cách 1, 2 : Luôn chạy cố định đủ 3 bước, đúng 1 lần.
 // - Cách 3    : LLM có thể bỏ qua Retrieve, hoặc Retrieve nhiều lần với truy vấn khác.
+//
+// Luồng chạy main(): hỏi "what is Pinecone in machine learning?"
+// Đang bật cách 3 (Agentic RAG) -> in câu trả lời và danh sách chunk nguồn.
+// Cách 0, 1, 2 đang tắt, bỏ comment để so.
 // =======================================================================
 
 require("../../_shared/polyfill");

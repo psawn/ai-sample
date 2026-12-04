@@ -1,9 +1,9 @@
 // =======================================================================
 // RETRIEVAL - BƯỚC 3: SELF-QUERY RETRIEVER
 //
-// Để LLM tự viết filter, thay vì viết tay như file 02.
+// Mục đích: để LLM tự viết filter, thay vì viết tay như file 02.
 //
-// Flow:
+// Cách làm:
 // 1. Đưa câu hỏi tự nhiên cho LLM.
 // 2. LLM tách thành 2 phần:
 //    - query: phần dùng để tìm vector (vd: "regression").

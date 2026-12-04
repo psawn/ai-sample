@@ -1,7 +1,7 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 3: RECURSIVE SPLITTER CHI TIẾT
 //
-// RecursiveCharacterTextSplitter: lựa chọn khuyên dùng cho văn bản chung.
+// Mục đích: hiểu vì sao RecursiveCharacterTextSplitter là lựa chọn khuyên dùng cho văn bản chung.
 // Tách theo cấu trúc: đoạn văn -> dòng -> từ -> ký tự,
 // thay vì cắt cứng theo số ký tự -> chunk mạch lạc hơn cho LLM đọc.
 // =======================================================================

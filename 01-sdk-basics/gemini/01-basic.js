@@ -1,10 +1,16 @@
 // =======================================================================
 // GEMINI - GỌI MODEL CƠ BẢN & TRẢ VỀ JSON
 //
-// Dùng thẳng SDK @google/generative-ai, không qua LangChain.
+// Mục đích: gọi Gemini lần đầu bằng SDK gốc @google/generative-ai (không qua LangChain),
+// và ép model trả về JSON.
+//
+// Cách làm:
 // 1. systemInstruction: chỉ dẫn chung cho model (ở đây: trả lời bằng JSON).
 // 2. responseMimeType: ép model trả đúng định dạng JSON.
 // 3. generateContent: gửi prompt, đọc kết quả bằng response.text().
+//
+// Luồng chạy: runGemini() hỏi "Cho tôi thông tin độ cao núi phú sĩ"
+// -> kỳ vọng: in ra 1 chuỗi JSON (chưa parse thành object).
 // =======================================================================
 
 require("dotenv").config();

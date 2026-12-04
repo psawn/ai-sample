@@ -1,6 +1,8 @@
 // =======================================================================
 // MCP CLIENT + AGENT: GỌI TOOL CỦA MATH SERVER (stdio) + WEATHER SERVER (SSE)
 //
+// Mục đích: cho agent dùng tool từ 2 MCP server khác nhau (stdio và SSE) như tool thường.
+//
 // Luồng hoạt động:
 // 1. Math: Client tự khởi chạy math-server.js làm tiến trình con (subprocess).
 // 2. Weather: Client kết nối qua HTTP tới weather-server.js đang chạy sẵn.
@@ -14,6 +16,9 @@
 //    node 05-udemy-course/05-mcp/main.js
 //   -> Không cần chạy math-server trước, client sẽ tự khởi động.
 //
+// Luồng chạy main(): kết nối 2 server, gộp 3 tool, tạo agent, hỏi 2 câu:
+//   1. "What is 54 + 2 * 3?"           -> multiply rồi add -> 60.
+//   2. "What is the weather in Hanoi?" -> get_weather.
 // =======================================================================
 
 require("../../_shared/polyfill");

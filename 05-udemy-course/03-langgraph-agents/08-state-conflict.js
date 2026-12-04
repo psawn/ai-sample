@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: XUNG ĐỘT STATE KHI CHẠY SONG SONG TRONG LANGGRAPH
 //
+// Mục đích: thấy chuyện gì xảy ra khi 2 node song song cùng ghi 1 field, và cách tránh.
+//
 // Sơ đồ luồng:
 //         ┌──> get_weather ──┐
 //   START ┼                  ┼──> END
@@ -12,6 +14,11 @@
 //   - current: giá trị đang có trong state
 //   - update : giá trị node vừa trả về
 //   VD: (current, update) => current.concat(update) -> nối mảng, giữ cả cũ lẫn mới.
+//
+// Luồng chạy main():
+//   1. Chung field, không reducer -> lỗi InvalidUpdateError.
+//   2. Chung field, reducer "mới thắng" -> chỉ còn 1 giá trị, không báo lỗi.
+//   3. Mỗi node 1 field riêng -> giữ đủ cả 2 giá trị.
 // =======================================================================
 
 require("../../_shared/polyfill");

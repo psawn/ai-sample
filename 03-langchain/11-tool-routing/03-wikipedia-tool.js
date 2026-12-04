@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 3: TOOL TÌM KIẾM WIKIPEDIA
 //
+// Mục đích: viết Tool tra Wikipedia, dùng lại ở các bước 05-07.
+//
 // Tool gọi thẳng MediaWiki API.
 //
 // Flow:

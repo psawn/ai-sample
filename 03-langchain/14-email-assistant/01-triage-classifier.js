@@ -1,11 +1,24 @@
 // =======================================================================
 // EMAIL ASSISTANT - BƯỚC 1: TRIAGE (PHÂN LOẠI EMAIL)
 //
-// Phân loại email vào 1 trong 3 nhãn: ignore / notify / respond.
+// Mục đích: xếp mỗi email vào 1 trong 3 nhãn để biết email nào cần xử lý:
+//   ignore : bỏ qua (spam, quảng cáo).
+//   notify : chỉ cần báo John biết, không cần trả lời.
+//   respond: cần trả lời.
 //
-// withStructuredOutput ép LLM trả về object đúng schema, thay vì văn bản tự do.
-// Object gồm reasoning (giải thích) và classification (nhãn).
-// Code đọc thẳng result.classification, không phải tự parse văn bản.
+// Cách làm: 1 lần gọi LLM, chưa có agent, chưa có tool.
+// - System prompt: hồ sơ John + 3 quy tắc phân loại (helpers/profile.js, helpers/prompts.js).
+// - withStructuredOutput ép LLM trả về object { reasoning, classification } đúng schema Router,
+//   thay vì văn bản tự do -> code đọc thẳng result.classification, không phải tự parse.
+//
+// Luồng xử lý 1 email (runTriage):
+//   email { author, to, subject, emailThread }
+//   -> buildTriageUserPrompt: ghép email thành user prompt
+//   -> llmRouter.invoke([system prompt, user prompt])
+//   -> Gemini trả object { reasoning, classification }
+//   -> in lý do, rồi rẽ nhánh theo classification: RESPOND / IGNORE / NOTIFY.
+//
+// Bước 02: agent dùng tool để trả lời. Bước 03: ghép triage + agent thành 1 graph.
 // =======================================================================
 
 require("../../_shared/polyfill");

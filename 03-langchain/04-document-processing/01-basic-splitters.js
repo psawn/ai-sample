@@ -1,6 +1,8 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 1: TEXT SPLITTER CƠ BẢN
 //
+// Mục đích: hiểu chunkSize, chunkOverlap và khác biệt giữa 2 splitter cơ bản.
+//
 // LLM chỉ đọc được số token giới hạn mỗi lần gọi (context window).
 // -> Cắt văn bản dài thành chunk nhỏ trước khi embedding.
 //

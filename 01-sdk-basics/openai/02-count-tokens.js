@@ -1,9 +1,11 @@
 // =======================================================================
 // OPENAI - ĐẾM TOKEN VỚI TIKTOKEN
 //
-// Model không đọc chữ mà đọc token (mảng số).
-// Encode prompt để xem model "nhìn thấy" gì và đếm số token.
-// Chi phí và giới hạn context đều tính theo token.
+// Mục đích: đếm số token của 1 câu trước khi gửi.
+// Model không đọc chữ mà đọc token (mảng số). Chi phí và giới hạn context đều tính theo token.
+//
+// Luồng chạy: encode "How are you today?" -> in mảng token, số token,
+// rồi decode ngược về câu gốc.
 //
 // Học sâu hơn (xem từng token, tiếng Việt vs tiếng Anh, so với Gemini):
 // 00-llm-fundamentals/01-tokenization.js

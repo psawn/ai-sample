@@ -1,12 +1,16 @@
 // =======================================================================
 // MEMORY - BƯỚC 5: GIỚI HẠN THEO SỐ TOKEN (TOKEN BUFFER MEMORY)
 //
+// Mục đích: giới hạn history theo token thay vì số message, để kiểm soát chi phí sát hơn.
 // 1. Sau mỗi lượt hỏi-đáp, tính tổng token của history.
-// 2. Vượt MAX_TOKENS -> xóa dần message cũ nhất tới khi đủ giới hạn.
+// 2. Vượt MAX_TOKENS = 200 -> xóa dần message cũ nhất tới khi đủ giới hạn.
 //
 // Kiểm soát chi phí tốt hơn window memory (04, đếm số message),
 // vì mỗi message dài ngắn khác nhau.
 // Nhược điểm vẫn như 04: quên thông tin cũ.
+//
+// Luồng chạy main(): giống 04 (tên, nghề, nơi ở, rồi hỏi lại tên và nơi ở)
+// -> kỳ vọng: thông tin đầu (tên) dễ bị xóa, thông tin gần đây vẫn nhớ.
 // =======================================================================
 
 require("../../_shared/polyfill");

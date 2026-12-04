@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 5: ROUTING (CHỌN TOOL THEO CÂU HỎI)
 //
+// Mục đích: cho model tự chọn Tool hợp với câu hỏi, rồi code gọi đúng Tool đó.
+//
 // Model biết nhiều Tool cùng lúc, tự chọn Tool hợp với câu hỏi,
 // hoặc trả lời thẳng nếu không cần Tool.
 //

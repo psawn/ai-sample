@@ -15,7 +15,7 @@ require("../../_shared/polyfill");
 //      + Muốn chỉ cache câu giống hệt: đặt `dimension: 1`, bỏ `provider` và `embedding_model`.
 //    - Retry, timeout, routing: giải thích trong 02-retry-fallback-routing.js.
 //
-// 2. Luồng file:
+// 2. Luồng chạy main():
 //    - Phần 1: Cache — câu giống hệt hoặc cùng ý thì trả kết quả đã lưu
 //    - Phần 2: Gộp tất cả — fallback + retry + timeout + cache + metadata trong cùng 1 request
 //

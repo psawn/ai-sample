@@ -1,6 +1,8 @@
 // =======================================================================
 // GUARDRAILS 1: TỰ VIẾT GUARDRAIL BẰNG JS (HIỂU NEMO CHẠY THẾ NÀO BÊN TRONG)
 //
+// Mục đích: hiểu guardrail chạy thế nào bên trong bằng cách tự viết đủ các bước bằng JS.
+//
 // 1. Bài này làm gì?
 //    Chatbot trả lời chính sách nhân sự (HR), có guardrail kiểm tra trước và sau LLM.
 //    Tự viết bằng JS đúng những gì NeMo Guardrails làm bên trong.
@@ -73,6 +75,9 @@
 // Chạy lệnh (từ thư mục gốc repo, để đọc được file .env):
 //    node 07-ai-security-bootcamp/02-guardrails/01-custom-rails/intent-rails-rag.js
 //    Thêm --no-prompts ở cuối → ẩn prompt gửi LLM cho log ngắn lại.
+//
+// Luồng chạy main(): in toàn bộ câu mẫu kèm intent, rồi chạy từng câu trong TEST_CASES
+// qua 6 phần ở mục 3 -> in log từng phần và câu trả lời -> cuối cùng in bảng tổng kết.
 // =======================================================================
 
 require("dotenv").config();

@@ -1,10 +1,19 @@
 // =======================================================================
 // FUNCTIONS, TOOLS & AGENTS - BƯỚC 4: EXTRACTION (TRÍCH XUẤT THÔNG TIN)
 //
+// Mục đích: trích danh sách người (tên, tuổi) từ 1 câu thành dữ liệu có cấu trúc.
+//
 // Cùng kỹ thuật với Tagging (bước 3), khác mục đích:
 // - Tagging: gắn nhãn cho cả đoạn text (1 kết quả).
 // - Extraction: trích nhiều mục có cấu trúc từ text.
 //   Vd: danh sách người được nhắc tới.
+//
+// Luồng xử lý:
+//   personSchema { name, age? } -> informationSchema { people: [...] }
+//   -> zodToFunctionTool đổi thành tool "Information", ép model luôn gọi tool này
+//   -> prompt dặn "không đoán" -> model điền tool_calls[0].args = { people }
+//   -> extractFirstToolArgs lấy args -> extractPeopleField lấy mảng people.
+// Kỳ vọng với "Joe is 30, his mom is Martha": Joe (30), Martha không bị bịa tuổi.
 // =======================================================================
 
 require("../../_shared/polyfill");

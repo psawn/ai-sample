@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENTS - BƯỚC 3: TỰ VIẾT TOOL (CUSTOM TOOL) - CÁCH CŨ (ReAct)
 //
+// Mục đích: tự viết Tool từ 1 hàm JS và cho agent dùng, cách cũ ReAct.
+//
 // Ngoài Tool dựng sẵn, có thể tự viết Tool từ 1 hàm JS thường.
 // Ví dụ: Tool "time" trả về ngày hôm nay. LLM không tự biết ngày hiện tại,
 // nên phải hỏi Tool.

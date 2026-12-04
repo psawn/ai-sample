@@ -1,6 +1,9 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 5: GRAPH LẶP ĐƠN GIẢN (BỔ TRỢ CHO STATE VÀ TIME TRAVEL)
 //
+// Mục đích: tập 3 cơ chế state (xem lịch sử, time travel, sửa state) trên graph không dùng LLM,
+// để log ngắn và dễ đọc trước khi áp vào agent ở bước 06, 07.
+//
 // Graph không dùng LLM hay tool, chỉ lặp Node1 -> Node2 -> Node1...
 // Log gọn, dễ thấy 3 cơ chế:
 // 1. getStateHistory(): xem toàn bộ checkpoint của 1 thread.

@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 2: TOOL GỌI API THẬT (OPEN-METEO - THỜI TIẾT)
 //
+// Mục đích: viết Tool gọi API thật, dùng lại ở các bước 05-07.
+//
 // Tool gọi API Open-Meteo, lấy nhiệt độ hiện tại theo tọa độ.
 // Bên trong Tool làm gì cũng được (gọi API, tính toán...).
 // LLM chỉ cần biết name / description / schema.

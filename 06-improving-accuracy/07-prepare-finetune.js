@@ -2,6 +2,8 @@
 // HƯỚNG DẪN: CHUẨN BỊ FILE FINE-TUNE TỪ DATA ĐÃ LỌC
 // =======================================================================
 //
+// Mục đích: đổi data đã lọc sang dạng hội thoại mẫu mà công cụ fine-tune đọc được.
+//
 // ----- FINE-TUNE LÀ GÌ -----
 // Train tiếp một model có sẵn trên data riêng của mình.
 // Sau khi train, model "thuộc" cách viết SQL cho bảng nba_roster mà không cần nhồi ví dụ vào prompt.
@@ -25,6 +27,9 @@
 // Input : data/training_data/generated_queries_filtered.jsonl
 // Output: data/training_data/finetune_dataset.jsonl
 // Sau khi train xong: đổi MODEL trong 04-evaluation.js sang model mới để chấm điểm.
+//
+// Luồng chạy main() (không gọi model, không cần DB): đọc file đã lọc -> ghi file fine-tune
+// -> in 1 dòng mẫu và số đoạn hội thoại. Dưới mức khuyên dùng thì in cảnh báo.
 // =======================================================================
 
 const fs = require("fs");

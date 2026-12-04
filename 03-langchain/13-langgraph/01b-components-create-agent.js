@@ -1,11 +1,17 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 1: COMPONENTS (BẢN createAgent)
 //
+// Mục đích: làm cùng agent như 01a bằng createAgent, ít code hơn.
+//
 // Agent nghiên cứu: trả lời câu hỏi, cần thì gọi tool web_search để tra cứu.
 // createAgent tự dựng graph bên trong (node, edge, vòng lặp) -> code gọn, hợp cho dự án thật.
 //
 // Cùng bài toán với 01a-components-manual-graph.js.
 // Bản đó tự dựng graph bằng StateGraph, xem để hiểu graph chạy bên trong thế nào.
+//
+// Luồng xử lý 1 câu hỏi: createAgent tự dựng cùng vòng lặp như 01a:
+//   model -> có tool_calls? Có -> tools: chạy web_search -> quay lại model. Không -> END.
+// main() hỏi 4 câu từ dễ tới khó: không gọi tool, 1 tool, 2 tool cùng lúc, tra nối tiếp nhiều vòng.
 // =======================================================================
 
 require("../../_shared/polyfill");

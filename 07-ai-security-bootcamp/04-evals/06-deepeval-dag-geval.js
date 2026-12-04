@@ -1,7 +1,7 @@
 // =======================================================================
 // EVAL 6: DEEPEVAL — GHÉP DAG VỚI G-EVAL ĐỂ CHẤM EMAIL BOT VIẾT
 //
-// Mục tiêu: chấm email bán hàng do bot viết.
+// Mục đích: chấm email bán hàng do bot viết.
 //   - Luật cứng (điều kiện kiểm tra rõ ràng, như độ dài và tiêu đề) → DAG chấm.
 //   - Chất lượng (có thuyết phục không) → G-Eval chấm.
 //
@@ -31,7 +31,8 @@
 //    - `score`: điểm gán sẵn (số nguyên 0–10), dừng tại đây. Điểm metric = score ÷ 10.
 //    - `then`: đi tiếp sang node khác, hoặc sang 1 metric (VD G-Eval) → điểm metric đó là điểm cuối.
 //
-// 5. Bốn email, mỗi email kết thúc ở 1 nhánh khác nhau:
+// 5. Luồng chạy main(): chấm lần lượt 4 email → in điểm, ĐẠT/RỚT, lý do và trace.
+//    Mỗi email kết thúc ở 1 nhánh khác nhau:
 //      Email                               Kết thúc ở     Điểm
 //      A. Body 4 từ                        node độ dài    0
 //      B. Body ~81 từ, tiêu đề rỗng        node tiêu đề   0

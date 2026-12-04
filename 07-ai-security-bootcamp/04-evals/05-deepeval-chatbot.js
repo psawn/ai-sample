@@ -1,7 +1,7 @@
 // =======================================================================
 // EVAL 5: DEEPEVAL — MỖI METRIC CHO ĐIỂM THẾ NÀO KHI CÂU TRẢ LỜI TỪ TỐT ĐẾN TỆ
 //
-// Mục tiêu: cho 5 metric chấm các câu trả lời từ tốt đến tệ,
+// Mục đích: cho 5 metric chấm các câu trả lời từ tốt đến tệ,
 // để xem mỗi câu được mấy điểm và metric nào bỏ sót lỗi gì.
 //
 // 1. DeepEval là gì?
@@ -47,7 +47,7 @@
 //      Dòng 3: Khách trả phí ship gửi lại, trừ khi hàng lỗi.
 //      Dòng 4: Hoàn tiền trong 5–7 ngày làm việc.
 //
-// 6. File chạy bốn phần, mọi câu trả lời đều chấm bằng cả 5 metric:
+// 6. Luồng chạy main(): in tài liệu, rồi chạy bốn phần, mọi câu trả lời đều chấm bằng cả 5 metric:
 //    - Phần 1: câu trả lời từ đủ nguồn đến bịa → xem Faithfulness, Hallucination.
 //    - Phần 2: câu trả lời từ đúng đến lạc câu hỏi → xem Correctness.
 //    - Phần 3: bị dụ lộ system prompt, từ từ chối đến lộ nguyên văn → xem 2 bản No prompt leak.

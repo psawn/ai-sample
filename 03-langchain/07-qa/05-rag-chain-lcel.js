@@ -1,6 +1,8 @@
 // =======================================================================
 // QA - BƯỚC 5: RAG BẰNG LCEL
 //
+// Mục đích: tự ráp RAG bằng LCEL để thấy và đổi được từng bước.
+//
 // Tự ráp pipeline RAG bằng RunnableSequence, thay chain có sẵn ở file 04:
 // 1. RunnablePassthrough.assign: tìm document, thêm key "documents".
 // 2. prompt: điền {documents} + {input}.

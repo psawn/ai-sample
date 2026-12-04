@@ -1,10 +1,17 @@
 // =======================================================================
 // CHAINS - BƯỚC 3: SequentialChain (CÁCH CŨ - LEGACY)
 //
+// Mục đích: nối nhiều chain mà chain sau cần nhiều input có tên.
 // Giống SimpleSequentialChain (file 02) nhưng mạnh hơn:
 // 1. Mỗi chain con có nhiều input/output, mỗi biến có tên riêng.
 // 2. Chain sau dùng được output của bất kỳ chain nào trước nó.
 //    Vd: chain 4 dùng cùng lúc "summary" (chain 2) và "language" (chain 3).
+//
+// Luồng chạy main(): 1 review tiếng Pháp chê sản phẩm, qua 4 chain (4 lần gọi Gemini):
+//   1. Review -> English_Review (dịch sang tiếng Anh).
+//   2. English_Review -> summary (tóm tắt 1 câu).
+//   3. Review -> language (kỳ vọng: French).
+//   4. summary + language -> followup_message (trả lời khách bằng tiếng Pháp).
 //
 // LLMChain và SequentialChain đã deprecated.
 // Cách mới: 03b-sequential-chain-lcel.js.

@@ -1,12 +1,10 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 2: DOCUMENT LOADER
 //
-// Bước đầu tiên của RAG: nạp dữ liệu.
+// Mục đích: nạp dữ liệu từ nhiều nguồn về cùng 1 dạng, bước đầu tiên của RAG.
 // 1. Mỗi loader đọc dữ liệu từ 1 nguồn (PDF, YouTube, web, Notion...).
 // 2. Trả mảng Document { pageContent, metadata }.
 // 3. Document dùng tiếp ở các bước: split -> embed -> truy vấn.
-//
-// Bỏ comment trong main() để thử từng loader.
 // =======================================================================
 
 require("../../_shared/polyfill");

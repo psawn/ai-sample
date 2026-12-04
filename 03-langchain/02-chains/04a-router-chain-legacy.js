@@ -1,6 +1,8 @@
 // =======================================================================
 // CHAINS - BƯỚC 4: RouterChain (CÁCH CŨ - MultiPromptChain)
 //
+// Mục đích: chuyển mỗi câu hỏi tới chain có prompt chuyên cho chủ đề đó.
+//
 // Giống 1 lễ tân chuyển khách tới đúng phòng ban.
 // 1. Destination chain: các chain chuyên biệt (physics, math, history, CS),
 //    mỗi chain có prompt riêng cho chủ đề đó.

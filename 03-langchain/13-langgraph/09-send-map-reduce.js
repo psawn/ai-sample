@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 9: Send (CHẠY SONG SONG 1 NODE NHIỀU LẦN)
 //
+// Mục đích: chạy 1 node song song nhiều lần, số lần chỉ biết lúc chạy.
+//
 // Bài toán: Tóm tắt tài liệu dài theo mô hình Map-Reduce.
 // 1. Map: Tóm tắt riêng từng phần (chunk) chạy song song.
 // 2. Reduce: Tổng hợp tất cả bản tóm tắt thành một bản cuối cùng.

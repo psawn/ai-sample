@@ -1,16 +1,8 @@
 // =======================================================================
 // VECTORSTORE - BƯỚC 2B: LƯU VECTOR VÀO CHROMA (PERSIST)
 //
+// Mục đích: giữ vector lại sau khi tắt chương trình, lần chạy sau không phải embed lại.
 // Giống 02a-vectorstore-similarity-search.js, đổi MemoryVectorStore sang Chroma.
-//
-// Flow:
-// 1. Load PDF, split thành chunk.
-// 2. Kết nối collection trên Chroma server.
-// 3. Collection trống -> embed + lưu. Đã có dữ liệu -> bỏ qua.
-// 4. Similarity search.
-//
-// Khác MemoryVectorStore: dữ liệu lưu trên server Chroma.
-// Lần chạy sau dùng lại vector đã embed, không tốn thêm API embedding.
 //
 // Cần chạy Chroma server trước:
 //   docker run -d --name chroma -p 8000:8000 chromadb/chroma

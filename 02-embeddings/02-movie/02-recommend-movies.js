@@ -1,14 +1,16 @@
 // =======================================================================
 // EMBEDDING - BƯỚC 2: GỢI Ý PHIM THEO MÔ TẢ
 //
-// 1. Đọc vector phim đã tạo sẵn ở 01-embed-movies.js.
-// 2. Embed mô tả của user thành vector.
-// 3. Tính cosine similarity với từng phim, lấy TOP_K phim giống nhất.
-//
-// Tìm theo ý nghĩa, không cần trùng từ khóa.
+// Mục đích: tìm phim theo ý nghĩa, không cần trùng từ khóa.
 // Vd: "phim về vũ trụ" vẫn tìm được phim có mô tả "space".
 //
+// Cách làm: so vector câu hỏi với vector từng phim bằng cosine similarity.
 // Phải dùng cùng embedding model với 01-embed-movies.js. Khác model -> vector không so sánh được.
+//
+// Luồng chạy main() (hỏi lặp tới khi gõ "exit"):
+//   1. Đọc movie-embeddings.json (chưa có -> báo chạy 01-embed-movies.js trước).
+//   2. Bạn gõ mô tả -> embed thành vector.
+//   3. Tính cosine với từng phim, in TOP_K = 5 phim giống nhất kèm điểm.
 // =======================================================================
 
 require("dotenv").config();

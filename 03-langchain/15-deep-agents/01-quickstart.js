@@ -1,6 +1,8 @@
 // =======================================================================
 // DEEP AGENTS - BƯỚC 1: QUICKSTART
 //
+// Mục đích: làm quen createDeepAgent: agent có sẵn filesystem ảo và subagent, chỉ cần thêm 1 tool.
+//
 // Agent nghiên cứu: tự search web rồi viết câu trả lời.
 // Theo doc: https://docs.langchain.com/oss/javascript/deepagents/quickstart
 //
@@ -11,6 +13,9 @@
 // - task: giao việc cho subagent "general-purpose" (có sẵn), chạy với context riêng.
 //
 // So sánh bản createAgent: ../13-langgraph/01b-components-create-agent.js
+//
+// Luồng chạy main(): hỏi "What is langgraph?"
+// -> in tên các tool agent đã gọi, các file trong filesystem ảo, rồi câu trả lời cuối.
 // =======================================================================
 
 require("../../_shared/polyfill");

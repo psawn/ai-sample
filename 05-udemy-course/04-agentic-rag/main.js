@@ -1,10 +1,18 @@
 // =======================================================================
 // MAIN: Điểm chạy chính của Agentic RAG.
+//
+// Mục đích: RAG tự kiểm tra từng bước: chọn nguồn, lọc tài liệu không liên quan,
+// chấm câu trả lời, thiếu thì search web bổ sung. Luồng chi tiết: graph/graph.js.
+//
 // - Lưu sơ đồ graph ra ảnh PNG.
 // - Hỏi thử 1 câu và in kết quả.
 //
 // Chạy: node 05-udemy-course/04-agentic-rag/main.js
 // Cần chạy Chroma server trước: npx chroma run --path ./chroma-data
+//
+// Luồng chạy main(): lưu sơ đồ graph, rồi hỏi "agent memory?"
+// -> router chọn vectorstore -> retrieve -> grade_documents -> generate -> chấm -> END.
+// FlowLogger in từng bước. Cuối cùng in câu hỏi, câu trả lời và nguồn.
 // =======================================================================
 
 // Phải chạy trước khi require graph: các chain đọc API key từ .env ngay lúc load

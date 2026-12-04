@@ -2,6 +2,8 @@
 // HƯỚNG DẪN: LỌC DỮ LIỆU TRAIN — BỎ CÁC CẶP { question, sql } KÉM CHẤT LƯỢNG
 // =======================================================================
 //
+// Mục đích: bỏ các cặp { question, sql } kém trước khi dùng để fine-tune.
+//
 // ----- VÌ SAO PHẢI LỌC -----
 // Data do LLM sinh (05-generate-data.js) có lẫn rác: trùng lặp, SQL chạy ra rỗng, SQL dùng sai cột...
 // Model học y hệt những gì có trong data -> train trên rác thì model viết ra rác ("garbage in, garbage out").
@@ -25,6 +27,9 @@
 //
 // Input : data/training_data/generated_queries.jsonl
 // Output: data/training_data/generated_queries_filtered.jsonl
+//
+// Luồng chạy main(): đọc từng cặp -> in GIỮ hoặc BỎ kèm lý do
+// -> ghi các cặp giữ lại -> in số giữ / tổng và số bị bỏ theo từng luật.
 // =======================================================================
 
 require("dotenv").config();

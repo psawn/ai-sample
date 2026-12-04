@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGCHAIN BASICS - OUTPUT PARSER
 //
+// Mục đích: đổi text model trả về thành dữ liệu JS (object, mảng) để code dùng tiếp.
+//
 // Output parser làm 2 việc:
 // 1. getFormatInstructions(): sinh hướng dẫn để AI trả đúng định dạng.
 // 2. parse(): đổi text AI trả về thành dữ liệu JS dùng được.
@@ -11,6 +13,12 @@
 //
 // Lưu ý: parser chỉ đọc text, không ép được model. Model trả sai format -> parse() throw.
 // Cách chắc hơn: tool calling / withStructuredOutput (../10-functions-tools-agents/03-tagging.js).
+//
+// Luồng chạy main():
+//   1. structuredOutputDemo: review "mua để tặng sinh nhật, giao sau 2 ngày, giá hơi cao"
+//      -> kỳ vọng object { gift, delivery_days: "2", price }.
+//   2. commaSeparatedListDemo: 5 nguyên liệu làm "bánh mì" -> kỳ vọng mảng 5 phần tử.
+//   Mỗi demo in: hướng dẫn định dạng, text gốc của model, kết quả sau parse().
 // =======================================================================
 
 require("../../_shared/polyfill");

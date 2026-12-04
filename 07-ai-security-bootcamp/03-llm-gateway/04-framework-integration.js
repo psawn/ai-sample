@@ -10,7 +10,7 @@ require("../../_shared/polyfill");
 //    - "OpenAI" trong `ChatOpenAI` = định dạng API của OpenAI (Bifrost hỗ trợ), không phải công ty OpenAI.
 //    - Chain, agent, tool, graph giữ nguyên.
 //
-// 2. Luồng file:
+// 2. Luồng chạy main():
 //    - Phần 1: LangChain — chỉ đổi client, chain giữ nguyên
 //    - Phần 2: LangGraph — chỉ đổi LLM, graph giữ nguyên
 //    - Phần 3: Streaming — nhận từng đoạn câu trả lời

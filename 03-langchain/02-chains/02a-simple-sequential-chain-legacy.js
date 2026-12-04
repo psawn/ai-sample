@@ -1,11 +1,14 @@
 // =======================================================================
 // CHAINS - BƯỚC 2: SimpleSequentialChain (CÁCH CŨ - LEGACY)
 //
-// Chạy nhiều chain nối tiếp theo 1 đường thẳng: output chain trước -> input chain sau.
-// Luồng: tên sản phẩm -> tên công ty -> mô tả công ty.
+// Mục đích: chạy nhiều chain nối tiếp: output chain trước -> input chain sau.
 //
 // Giới hạn: mỗi chain con chỉ có đúng 1 input + 1 output, không có tên riêng.
 // Cần nhiều input/output có tên -> SequentialChain (file 03).
+//
+// Luồng chạy main(): "Queen Size Sheet Set"
+// -> chain 1 đặt tên công ty -> chain 2 viết mô tả 20 từ -> in mô tả.
+// 2 lần gọi Gemini.
 //
 // LLMChain và SimpleSequentialChain đã deprecated.
 // Cách mới: 02b-simple-sequential-chain-lcel.js.

@@ -51,7 +51,7 @@ require("../../_shared/polyfill");
 //      + `session-affinity-demo` (Phần 5): chia 50/50 cho Gemini và Groq. Có `fallbacks` để session giữ được model.
 //      + Các luật cùng scope phải khác `priority`. Trùng → Bifrost bỏ qua luật, chỉ ghi warning trong log.
 //
-// 4. Luồng file:
+// 4. Luồng chạy main():
 //    - Phần 1: Fallback trong request — app gửi `fallbacks`
 //    - Phần 2: Fallback trong config — app không cần gửi `fallbacks`
 //    - Phần 3: Provider sập — retry hết lượt rồi mới fallback

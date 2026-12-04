@@ -1,6 +1,8 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 5: CHATBOT RAG CÓ NHỚ HỘI THOẠI
 //
+// Mục đích: chatbot RAG hỏi tiếp được, hiểu "those", "it" ám chỉ gì.
+//
 // Khắc phục giới hạn ở 04-limitations.js (hỏi tiếp bị lạc đề).
 // Ghép 2 chain nhỏ, thay ConversationalRetrievalChain (deprecated):
 // 1. historyAwareRetriever: dùng chat history viết lại câu hỏi cho rõ nghĩa,

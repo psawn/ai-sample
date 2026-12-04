@@ -1,20 +1,29 @@
 // =======================================================================
 // EMAIL ASSISTANT - BƯỚC 3: GHÉP TRIAGE + RESPONSE AGENT THÀNH 1 GRAPH
 //
-// Phân loại email trước, chỉ email cần trả lời mới chuyển cho agent.
+// Mục đích: xử lý trọn 1 email. Phân loại trước (bước 01),
+// chỉ email cần trả lời mới chuyển cho agent có tool (bước 02).
 //
-// Email agent (một chiều, không vòng lặp)
+// Graph (một chiều, không vòng lặp):
 //   START -> triage_router --+--(respond)--------> response_agent -> (dừng)
 //                            |
 //                            +--(ignore/notify)--> END
 //
 // - triage_router: LLM phân loại email thành respond / ignore / notify.
 // - response_agent: agent có tool soạn trả lời (vòng lặp gọi tool nằm bên trong).
+// - State dùng chung giữa 2 node: emailInput (email đang xử lý), messages (lịch sử).
 //
 // Điều hướng bằng Command({ goto }): node tự chọn đường,
 // đồng thời ghi state (update) trong cùng 1 lần return.
 // Dùng khi: node cần vừa ghi state vừa điều hướng (vd: router, chuyển việc giữa agent).
 // So sánh cách dùng addConditionalEdges: ../../05-udemy-course/03-langgraph-agents/01-react-langgraph-function-calling.js
+//
+// Luồng chạy main():
+//   questionEmail -> triage_router: RESPOND -> thêm message "Respond to the email {...}"
+//   -> response_agent gọi tool trả lời -> in toàn bộ messages (human, ai, tool).
+//   spamEmail (đang tắt trong main): IGNORE -> dừng, response_agent không chạy.
+//
+// Bước 04-06: thêm memory. Bước 07: thêm guardrails.
 // =======================================================================
 
 require("../../_shared/polyfill");

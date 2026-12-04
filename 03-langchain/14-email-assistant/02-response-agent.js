@@ -1,16 +1,23 @@
 // =======================================================================
-// EMAIL ASSISTANT - BƯỚC 2: RESPONSE AGENT (TRẢ LỜI / HÀNH ĐỘNG)
+// EMAIL ASSISTANT - BƯỚC 2: RESPONSE AGENT (HÀNH ĐỘNG BẰNG TOOL)
 //
-// Agent xử lý yêu cầu bằng tool: gửi email, xem lịch, đặt lịch họp.
-// Bước 01 chỉ phân loại, bước 02 bắt đầu hành động.
+// Mục đích: agent tự hành động bằng tool (gửi email, xem lịch, đặt lịch họp),
+// thay vì chỉ trả lời bằng văn bản. Bước 01 chỉ phân loại, chưa làm gì.
 //
-// Agent kiểu ReAct chạy theo vòng lặp:
+// Agent kiểu ReAct chạy theo vòng lặp (createAgent dựng sẵn):
 //   1. LLM đọc yêu cầu, chọn tool và điền tham số.
 //   2. Chạy tool, đưa kết quả lại cho LLM.
 //   3. Lặp lại 1-2 tới khi đủ thông tin.
 //   4. LLM trả lời, không gọi tool nữa -> dừng.
 //
-// createAgent dựng sẵn vòng lặp này.
+// Tool chỉ trả về chuỗi giả lập (helpers/tools.js), không gửi mail hay đặt lịch thật.
+//
+// Luồng chạy main():
+//   "what is my availability for tuesday?"
+//   -> LLM gọi check_calendar_availability("tuesday") -> tool trả 3 khung giờ
+//   -> LLM trả lời: thứ Ba còn trống 9:00 AM, 2:00 PM, 4:00 PM.
+//
+// Bước 03: ghép triage (bước 01) và agent này thành 1 graph.
 // =======================================================================
 
 require("../../_shared/polyfill");

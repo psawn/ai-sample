@@ -1,6 +1,8 @@
 // =======================================================================
 // FUNCTIONS, TOOLS & AGENTS - BÀI TẬP: FUNCTION CALLING ĐẶT VÉ MÁY BAY
 //
+// Mục đích: luyện function calling với 2 tool phối hợp: tra chuyến bay rồi đặt vé.
+//
 // Bản "đặt vé máy bay" của 01-function-calling.js: giữ cấu trúc demo,
 // đổi tool và dữ liệu. Điểm mới: 2 tool phối hợp với nhau.
 // - get_flight_info: tra cứu chuyến bay.

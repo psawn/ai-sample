@@ -1,6 +1,9 @@
 // =======================================================================
 // EMAIL ASSISTANT (TYPESAFE) - BƯỚC 2: RESPONSE AGENT (CHỌN TOOL + HÀNH ĐỘNG)
 //
+// Mục đích: chọn tool bằng TypeSafe (thấy được model phân vân giữa các tool),
+// Gemini lo phần sinh chữ.
+//
 // Nhận 1 yêu cầu, chọn 1 tool để xử lý (hoặc trả lời thẳng), rồi viết câu trả lời.
 // Viết lại từ 03-langchain/14-email-assistant/02-response-agent.js (gọi tắt: "file gốc").
 //

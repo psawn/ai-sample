@@ -1,10 +1,7 @@
 // =======================================================================
 // VECTORSTORE - BƯỚC 2: LƯU VECTOR TRONG RAM & SIMILARITY SEARCH
 //
-// Flow:
-// 1. Load PDF, split thành chunk.
-// 2. Embed từng chunk, lưu vào vectorstore.
-// 3. Khi hỏi: embed câu hỏi -> tìm các chunk có vector gần nhất.
+// Mục đích: lưu vector của tài liệu, rồi tìm đoạn liên quan tới câu hỏi.
 //
 // MemoryVectorStore lưu trong RAM: đơn giản, không cần server,
 // nhưng tắt chương trình là mất. Bản lưu lâu dài: 02b-vectorstore-chroma.js.

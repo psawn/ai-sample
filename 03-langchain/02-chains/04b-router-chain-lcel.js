@@ -1,10 +1,10 @@
 // =======================================================================
 // CHAINS - BƯỚC 4: RouterChain (CÁCH MỚI - LCEL + RunnableBranch)
 //
-// Có nhiều chain chuyên biệt theo chủ đề (physics, math, history, computer science).
-// Phân loại câu hỏi trước, rồi chuyển cho đúng chain xử lý.
+// Mục đích: viết lại bước 04a bằng LCEL. Phân loại câu hỏi trước,
+// rồi chuyển cho chain chuyên chủ đề đó (physics, math, history, computer science).
 //
-// Flow:
+// Cách làm:
 // 1. routerChain: Gemini trả đúng 1 từ là tên chủ đề (hoặc "general").
 // 2. RunnablePassthrough.assign({ topic }): giữ nguyên câu hỏi gốc, bổ sung topic.
 //    { input } -> { input, topic }

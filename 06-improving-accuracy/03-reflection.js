@@ -2,6 +2,8 @@
 // HƯỚNG DẪN: REFLECTION — TỰ ĐỘNG SỬA LỖI SQL DỰA TRÊN THÔNG BÁO THỰC TẾ
 // =======================================================================
 //
+// Mục đích: để model tự sửa SQL dựa trên lỗi thật từ database.
+//
 // 1. CƠ CHẾ REFLECTION:
 //    - Model sinh SQL cho câu hỏi khó: "What is the median weight in the NBA?" (Median = giá trị trung vị).
 //    - Cột `wt` lưu dạng chuỗi (VD: "232 lbs") -> Model phải biết bóc tách số liệu mới tính toán được.
@@ -11,6 +13,12 @@
 // 2. LƯU Ý QUAN TRỌNG:
 //    - SQL chạy không lỗi chưa chắc đã ra đúng ý nghĩa nghiệp vụ -> So sánh với kết quả gốc (Gold dataset) ở phần 3.
 //    - Model nhỏ có thể sinh SQL khác nhau ở mỗi lần chạy (nếu lần 1 chạy ngon lành thì phần 2 sẽ tự động bỏ qua).
+//
+// Luồng chạy main(): câu hỏi "What is the median weight in the NBA?"
+//   1. Model viết SQL, chạy thử.
+//   2. Lỗi -> gửi lại câu hỏi + SQL hỏng + lỗi -> model sửa -> chạy lại.
+//      Không lỗi -> bỏ qua bước này.
+//   3. Chạy SQL chuẩn trong bộ đề để so kết quả.
 // =======================================================================
 
 require("dotenv").config();

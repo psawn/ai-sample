@@ -45,7 +45,7 @@ require("../../_shared/polyfill");
 //    - Kết quả tool là dữ liệu từ ngoài, có thể chứa lệnh giấu (indirect prompt injection).
 //      Gateway chỉ kiểm soát được tool nào được chạy, không kiểm tra nội dung kết quả.
 //
-// 4. Luồng file:
+// 4. Luồng chạy main():
 //    - Phần 1: Tool tự chạy — Bifrost tự gọi tool, app chỉ nhận câu trả lời cuối
 //    - Phần 2: Tool cần duyệt — Bifrost trả `tool_calls` về app, app duyệt rồi mới chạy
 //    - Phần 3: Tool bị chặn — key không có quyền thì model không thấy tool, gọi thẳng bị 403

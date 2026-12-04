@@ -1,5 +1,9 @@
 // =======================================================================
 // LLM FUNDAMENTALS 1: TOKENIZATION — MODEL "NHÌN" CHỮ NHƯ THẾ NÀO
+//
+// Mục đích: hiểu token là gì, vì sao tiếng Việt tốn token hơn tiếng Anh,
+// và schema DB đưa vào prompt tốn bao nhiêu token.
+//
 // Bản cơ bản (chỉ encode + đếm): 01-sdk-basics/openai/02-count-tokens.js. Bài này đi sâu hơn.
 //
 // Token là gì?
@@ -17,6 +21,13 @@
 // Bài này dùng 2 tokenizer:
 // 1. o200k_base (của OpenAI GPT-4o): chạy ngay trên máy, xem được từng token.
 // 2. Gemini: gọi API countTokens, chỉ biết TỔNG số token, không xem được từng mảnh.
+//
+// Luồng chạy main():
+//   1. In từng token của cùng 1 câu: tiếng Anh, tiếng Việt có dấu, không dấu.
+//   2. Đếm token 3 câu đó bằng o200k_base và Gemini
+//      -> kỳ vọng: tiếng Anh ít nhất, tiếng Việt không dấu nhiều nhất.
+//   3. Đếm token DDL của 1 bảng, nhân lên 10 / 50 / 200 bảng
+//      -> kỳ vọng: schema lớn tốn hàng nghìn token cho mỗi câu hỏi.
 // =======================================================================
 
 require("dotenv").config();

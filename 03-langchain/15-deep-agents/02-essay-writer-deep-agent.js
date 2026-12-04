@@ -1,6 +1,8 @@
 // =======================================================================
 // DEEP AGENTS - BƯỚC 2: ESSAY WRITER (BẢN DEEP AGENT)
 //
+// Mục đích: so cách để model tự điều phối (Deep Agent) với luồng cố định của StateGraph.
+//
 // Bài toán: Dàn ý -> Tư liệu -> Viết bài -> Chấm điểm -> Sửa bài.
 // Khác với bản StateGraph (luồng cố định), bản này dùng `createDeepAgent`:
 // Chỉ mô tả quy trình qua prompt, LLM sẽ tự chủ động quyết định các bước tiếp theo.
@@ -29,6 +31,10 @@
 // Gợi ý lựa chọn kiến trúc:
 // -> Quy trình cố định, cần kiểm soát chặt từng bước: Dùng StateGraph.
 // -> Quy trình mở, linh hoạt, muốn Model tự điều phối: Dùng Deep Agent (kết hợp stream/LangSmith để debug).
+//
+// Luồng chạy main(): đề "what is the difference between langchain and langsmith"
+// -> stream in từng tool call (write_todos, task, write_file...) khi agent tự chạy
+// -> in câu trả lời cuối và nội dung từng file ảo (/plan.md, /draft.md, /critique.md...).
 // =======================================================================
 
 require("../../_shared/polyfill");

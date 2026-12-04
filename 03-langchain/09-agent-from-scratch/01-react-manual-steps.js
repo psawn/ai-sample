@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENT FROM SCRATCH - BƯỚC 1: ReAct AGENT CHẠY TỪNG BƯỚC BẰNG TAY
 //
+// Mục đích: hiểu agent ReAct hoạt động thế nào, bằng cách tự đóng vai phần "chạy tool".
+//
 // Chạy tay từng bước để hiểu cơ chế, trước khi tự động hóa ở 02-react-auto-loop.js.
 //
 // Flow:

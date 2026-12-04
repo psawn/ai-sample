@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 1: TOOL CƠ BẢN
 //
+// Mục đích: biết 1 Tool gồm những gì và LLM "nhìn thấy" Tool ra sao.
+//
 // Tool = 1 hàm JS thường + name / description / schema.
 // LLM không đọc code của hàm, chỉ đọc 3 thông tin này để biết:
 // - Khi nào nên gọi Tool (name + description).

@@ -43,7 +43,7 @@ require("../../../_shared/polyfill");
 //      Bedrock (OpenAI, Gemini...). Kiểm tra câu trả lời thì gọi thêm 1 lần
 //      với source "OUTPUT".
 //
-// 6. Luồng file (VD: chatbot nấu ăn, chặn tư vấn y tế):
+// 6. Luồng chạy main() (VD: chatbot nấu ăn, chặn tư vấn y tế):
 //    - Phần 1: Kiểm tra kết nối AWS.
 //    - Phần 2: Tạo guardrail (đã có thì cập nhật).
 //    - Phần 3: InvokeModel — cùng câu hỏi y tế, so sánh không guardrail và có guardrail.

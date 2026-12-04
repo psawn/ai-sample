@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 4: HUMAN IN THE LOOP (DUYỆT TAY) - BẢN DỰNG GRAPH BẰNG TAY
 //
+// Mục đích: bắt agent dừng chờ người duyệt trước khi chạy tool.
+//
 // Graph dừng lại chờ duyệt trước mỗi lần gọi tool.
 // - interruptBefore: ["action"]: graph tự dừng ngay trước node "action" (node chạy tool).
 // - graph.getState(thread).next: node sắp chạy tiếp. [] nghĩa là đã xong.

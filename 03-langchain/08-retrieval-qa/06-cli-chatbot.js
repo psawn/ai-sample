@@ -1,9 +1,11 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 6: CHATBOT CLI HỎI ĐÁP TRÊN PDF
 //
+// Mục đích: chatbot hỏi đáp PDF chạy trên terminal, hỏi tiếp được nhiều lượt.
+//
 // Cùng pattern với 05-conversational-chat.js, chạy trên terminal.
 //
-// Flow:
+// Luồng chạy main():
 // 1. Lúc khởi động: load PDF 1 lần, tạo retriever + 2 chain.
 // 2. Mỗi câu hỏi: viết lại câu hỏi -> tìm document -> trả lời -> lưu history.
 // 3. Lặp lại tới khi gõ "exit".
@@ -13,6 +15,9 @@
 // số document để in debug.
 //
 // Chỉ hỗ trợ "stuff" (API mới). Muốn thử map_reduce/refine: file 07.
+//
+// Mỗi lượt in: câu hỏi đã viết lại, số document tìm được, câu trả lời.
+// Dữ liệu: MachineLearning-Lecture01.pdf, k = 4.
 // =======================================================================
 
 require("../../_shared/polyfill");

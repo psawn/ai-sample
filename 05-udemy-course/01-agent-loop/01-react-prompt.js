@@ -24,6 +24,11 @@
 // 2. Nếu có "Final Answer:"     -> Trả kết quả -> Dừng.
 // 3. Nếu có "Action / Input:"   -> Chạy tool -> Nối "Observation" vào Scratchpad -> Lặp lại.
 // 4. Nếu vượt MAX_ITERATIONS   -> Ngắt vòng lặp, báo lỗi.
+//
+// Luồng chạy main(): "price of a laptop after applying a gold discount?"
+// -> Action get_product_price(laptop) -> 1299.99
+// -> Action apply_discount(1299.99, gold) -> 1000.99
+// -> "Final Answer:" -> dừng.
 // =======================================================================
 
 require("dotenv").config();

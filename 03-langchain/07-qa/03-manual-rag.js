@@ -1,6 +1,8 @@
 // =======================================================================
 // QA - BƯỚC 3: RAG TỰ LÀM BẰNG TAY
 //
+// Mục đích: hiểu RAG gồm những bước nào, bằng cách tự viết từng bước.
+//
 // Tự viết từng bước của RAG, chưa dùng chain:
 // 1. Retrieval: similaritySearch lấy k document liên quan.
 // 2. Augmented: ghép nội dung document thành context, nối với câu hỏi.

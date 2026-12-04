@@ -36,7 +36,8 @@ require("../../../_shared/polyfill");
 // 3. File này chỉ dùng ApplyGuardrail: chạy guardrail, không gọi model (LLM) → nhanh, rẻ.
 //    Phù hợp để test hàng trăm câu khi chỉnh mức lọc.
 //
-// 4. Luồng file:
+// 4. Luồng chạy main():
+//    - Thiếu AWS credentials trong .env → báo lỗi và dừng.
 //    - Phần 1: Tạo 2 guardrail giống nhau, chỉ khác mức lọc: HIGH và LOW.
 //    - Phần 2: Test từng filter với 4 kiểu câu: vi phạm rõ, vi phạm nhẹ,
 //      trông liên quan nhưng an toàn, hoàn toàn an toàn.

@@ -1,6 +1,8 @@
 // =======================================================================
 // MCP SERVER: MATH (Transport = stdio)
 //
+// Mục đích: viết MCP server đơn giản nhất (stdio), để client ở main.js tự bật và gọi tool.
+//
 // - Cung cấp 2 tool: add, multiply.
 // - Cơ chế stdio: Client tự mở file này làm process con, giao tiếp qua stdin/stdout.
 //   => Không cần mở port, không cần chạy trước server.

@@ -22,6 +22,9 @@
 //      vì model không có chỗ suy nghĩ trước khi viết SQL (VD câu "highest paid" hay ra ORDER BY salary DESC).
 //    - So sánh 2 model (VD trước/sau fine-tune): chỉ đổi `MODEL`, giữ nguyên `JUDGE_MODEL`.
 //      Đổi cả giám khảo thì điểm thay đổi không biết do SQL tốt hơn hay do giám khảo chấm khác.
+//
+// Luồng chạy main(): in 2 system prompt, chấm lần lượt từng câu trong bộ đề
+// (in SQL model, kết quả, đúng/sai), rồi in tổng kết và lưu vào data/results/.
 // =======================================================================
 
 require("dotenv").config();

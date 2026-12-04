@@ -1,17 +1,26 @@
 // =======================================================================
-// EMAIL ASSISTANT - BƯỚC 5: EPISODIC MEMORY (BỘ NHỚ THEO SỰ KIỆN) CHO TRIAGE
+// EMAIL ASSISTANT - BƯỚC 5: EPISODIC MEMORY CHO TRIAGE (HỌC TỪ VÍ DỤ ĐÃ SỬA)
 //
-// Triage học từ các email đã phân loại trước đó.
-// - Semantic memory (bước 04): agent nhớ thông tin để dùng khi trả lời email.
-// - Episodic memory (bước 05): triage nhớ các email đã phân loại + nhãn đúng.
+// Mục đích: triage phân loại sai -> sửa 1 lần bằng 1 ví dụ, không phải sửa rules.
+// - Lưu "email + nhãn đúng" vào Store, namespace email_assistant/<userId>/examples.
+// - Mỗi email mới: triage_router tìm các email giống nghĩa trong Store,
+//   chèn vào prompt làm ví dụ mẫu (few-shot), rồi mới phân loại.
 //
-// Với mỗi email mới, triage_router tìm email tương tự trong Store,
-// rồi đưa vào prompt làm ví dụ mẫu (few-shot).
+// So với bước 04:
+// - Bước 04 (semantic): response_agent nhớ THÔNG TIN, LLM tự lưu qua tool.
+// - Bước 05 (episodic): triage_router nhớ TÌNH HUỐNG CŨ + nhãn đúng. Code lưu ví dụ, không phải LLM.
+// - response_agent giữ nguyên 2 memory tool của bước 04.
 //
-// Triage phân loại sai -> lưu email + nhãn đúng vào Store. Lần sau gặp email
-// tương tự, triage tìm lại ví dụ đó và phân loại đúng, không phải sửa rules.
+// Graph giống bước 04, chỉ triage_router đổi:
+//   triage_router: tìm ví dụ trong Store -> ghép vào prompt -> phân loại
 //
-// response_agent vẫn dùng manage_memory và search_memory như bước 04.
+// Luồng chạy main() (demoEpisodicLearning):
+//   0. Nạp 2 ví dụ cho user "lance", tìm thử 1 email giống email của Sarah (chỉ in ra).
+//   1. ambiguousEmail (Tom, ngoài công ty, hỏi về docs), user "harrison" chưa có ví dụ
+//      -> kỳ vọng RESPOND (sai, John muốn IGNORE).
+//   2. Lưu { ambiguousEmail, label: "ignore" } vào Store của harrison, chạy lại -> kỳ vọng IGNORE.
+//   3. paraphrasedEmail (cùng ý, khác câu chữ và người gửi) -> vẫn tìm ra ví dụ -> kỳ vọng IGNORE.
+//   4. Cùng email đó với user "andrew" (namespace riêng, không có ví dụ) -> kỳ vọng RESPOND.
 // =======================================================================
 
 require("../../_shared/polyfill");

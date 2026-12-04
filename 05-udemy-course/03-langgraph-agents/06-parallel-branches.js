@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: CHẠY SONG SONG NHIỀU NHÁNH (FAN-OUT / FAN-IN)
 //
+// Mục đích: chạy nhiều node cùng lúc rồi gộp kết quả, không phải chờ từng node.
+//
 // Không dùng LLM, không cần API key.
 // Mỗi node đợi 1 giây (giả làm gọi API), rồi thêm 1 chuỗi vào mảng `aggregate`.
 //
@@ -19,6 +21,9 @@
 // Thứ tự chạy (mỗi bước ~1 giây, các node cùng bước chạy song song):
 //   bước 1: a -> bước 2: b + c -> bước 3: b2 -> bước 4: d
 //   -> Tổng ~4 giây. Chạy lần lượt từng node thì mất 5 giây.
+//
+// Luồng chạy main(): lưu sơ đồ graph, chạy graph 1 lần
+// -> in aggregate có đủ a, b, c, b2, d và thời gian ~4 giây.
 // =======================================================================
 
 require("../../_shared/polyfill");

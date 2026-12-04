@@ -1,11 +1,14 @@
 // =======================================================================
 // EMBEDDING - BƯỚC 1: TẠO VECTOR CHO DANH SÁCH PHIM
 //
-// 1. Gộp tên + thể loại + mô tả của phim thành 1 đoạn text.
-// 2. Embed đoạn text đó thành vector.
-// 3. Lưu ra movie-embeddings.json để 02-recommend-movies.js dùng lại.
-//
+// Mục đích: chuẩn bị vector cho mọi phim, để bước 2 gợi ý phim theo mô tả.
 // Embed 1 lần, lưu file. Lúc tìm kiếm chỉ cần embed câu hỏi -> nhanh, ít tốn API.
+//
+// Luồng chạy main():
+//   1. Đọc movie.json. Mỗi phim gộp tên + thể loại + mô tả thành 1 đoạn text.
+//   2. Embed đoạn text đó thành vector, in tiến độ [i/n].
+//   3. Lưu ra movie-embeddings.json để 02-recommend-movies.js dùng lại.
+//
 // Sửa movie.json -> phải chạy lại file này.
 // =======================================================================
 

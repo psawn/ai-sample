@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENT FROM SCRATCH - BƯỚC 4: NATIVE TOOL CALLING DÙNG ChatPromptTemplate
 //
+// Mục đích: dựng message đầu bằng ChatPromptTemplate, chuẩn bị cho AgentExecutor ở bài 11.
+//
 // Giống file 03, chỉ khác cách dựng 2 message đầu:
 // - File 03: tự viết new SystemMessage() / new HumanMessage().
 // - File này: dùng ChatPromptTemplate.

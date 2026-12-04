@@ -1,10 +1,9 @@
 // =======================================================================
 // VECTORSTORE - BƯỚC 1: EMBEDDING & ĐỘ GIỐNG NHAU
 //
+// Mục đích: thấy câu gần nghĩa cho vector gần nhau, dù khác chữ.
 // 1. Embedding: đổi câu thành vector số.
 // 2. Câu gần nghĩa -> vector gần nhau -> dot product cao.
-//
-// Vd: "dogs" và "canines" khác chữ nhưng cùng nghĩa -> điểm cao.
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -1,6 +1,7 @@
 // =======================================================================
 // RETRIEVAL - BƯỚC 2: LỌC THEO METADATA
 //
+// Mục đích: chỉ tìm trong đúng tài liệu cần, vd "lecture thứ 3".
 // Similarity search chỉ so nghĩa, không hiểu "lecture thứ 3" là điều kiện lọc.
 // -> Tự thêm filter theo metadata (vd: source) để giới hạn phạm vi tìm.
 //

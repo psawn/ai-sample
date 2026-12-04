@@ -1,6 +1,8 @@
 // =======================================================================
 // GEMINI - CHATBOT CHĂM SÓC KHÁCH HÀNG (PIPELINE 7 BƯỚC)
 //
+// Mục đích: trả lời khách hàng an toàn và đúng dữ liệu cửa hàng hơn.
+//
 // Không gửi thẳng câu hỏi cho model, mà đi qua pipeline:
 // 1. Kiểm duyệt đầu vào: chặn prompt injection / nội dung độc hại.
 // 2. Trích xuất sản phẩm: tìm sản phẩm được nhắc tới trong câu hỏi.
@@ -11,6 +13,9 @@
 // 7. Quyết định cuối: đạt -> trả lời. Không đạt -> chuyển nhân viên.
 //
 // Đánh đổi: 1 câu hỏi = 4 lần gọi Gemini (bước 1, 4, 5, 6) -> chậm và tốn hơn.
+//
+// Luồng chạy runDemo(): hỏi mua "computer" (không có trong catalog)
+// -> kỳ vọng: bot báo cửa hàng không bán, không tư vấn máy tính.
 // =======================================================================
 
 require("dotenv").config();

@@ -1,12 +1,16 @@
 // =======================================================================
 // MEMORY - BƯỚC 4: CHỈ GIỮ K MESSAGE GẦN NHẤT (WINDOW MEMORY)
 //
-// 1. Chỉ giữ k message gần nhất, message cũ bị xóa.
+// Mục đích: giới hạn history để không tốn token mãi, bằng cách chỉ giữ vài message mới nhất.
+// 1. Chỉ giữ MAX_MESSAGES = 4 message gần nhất, message cũ bị xóa.
 // 2. SystemMessage luôn được giữ lại.
 //
 // - Ưu: số message gửi cho LLM luôn ổn định.
 // - Nhược: quên thông tin cũ (vd: tên user nói ở đầu).
 //   Message dài ngắn khác nhau nên số token vẫn dao động (cách khắc phục: 05).
+//
+// Luồng chạy main(): nói tên, nghề, nơi ở, rồi hỏi lại tên và nơi ở
+// -> kỳ vọng: quên tên (đã bị đẩy khỏi cửa sổ), vẫn nhớ "Hà Nội".
 // =======================================================================
 
 require("../../_shared/polyfill");

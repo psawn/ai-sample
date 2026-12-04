@@ -1,15 +1,33 @@
 // =======================================================================
-// EMAIL ASSISTANT - BƯỚC 4: SEMANTIC MEMORY (BỘ NHỚ NGỮ NGHĨA)
+// EMAIL ASSISTANT - BƯỚC 4: SEMANTIC MEMORY (BỘ NHỚ DÀI HẠN)
 //
-// Bước 03: mỗi lần invoke() là độc lập, agent không nhớ gì từ lần trước.
-// Bước 04: thêm bộ nhớ dài hạn (Store), sống qua nhiều lượt invoke().
+// Mục đích: agent nhớ thông tin qua nhiều lần invoke().
+// - Bước 03: mỗi invoke() độc lập. Xử lý xong email 1 là quên.
+// - Bước 04: thêm Store (kho memory dùng chung) và 2 tool để agent TỰ quyết lưu gì, tìm gì:
+//     manage_memory: tạo, sửa, xoá 1 memory.
+//     search_memory: tìm memory gần nghĩa nhất (tìm bằng embedding).
 //
-// response_agent có thêm 2 tool:
-// - manage_memory: tạo, cập nhật, xoá memory trong Store.
-// - search_memory: tìm memory liên quan trong Store.
+// 2 nơi nhớ trong file:
+// - State (messages): chỉ sống trong 1 lần invoke().
+// - Store: sống qua mọi lần invoke(), chia theo user: email_assistant/<userId>/collection.
+//   InMemoryStore nằm trong RAM, tắt chương trình là mất.
 //
-// Loại memory còn lại xem bước 05: episodic memory (ví dụ mẫu) giúp bước triage
-// học từ các email đã phân loại trước đó.
+// Graph giống bước 03: START -> triage_router --(respond)--> response_agent
+//                                             --(ignore/notify)--> END
+//
+// Luồng chạy main() = Demo 2 (Demo 1 đang tắt, bỏ comment trong main() để chạy):
+//   Email 1 "Quick question about API documentation":
+//     triage_router -> RESPOND -> response_agent:
+//       search_memory (chưa có gì) -> write_email trả lời -> manage_memory lưu nội dung email.
+//   Email 2 "Any update on my previous ask?" (invoke mới, state trống, không nhắc lại câu hỏi):
+//     triage_router -> RESPOND -> response_agent:
+//       search_memory tìm lại memory của email 1 -> trả lời đúng chuyện API docs.
+//   Email 2 trả lời đúng ngữ cảnh = memory hoạt động.
+//
+// Demo 1 (demoMemoryTools): thử 2 tool, chưa qua graph.
+//   "Jim is my friend" -> manage_memory lưu. "who is jim?" -> search_memory tìm lại.
+//
+// Bước 05: episodic memory (ví dụ mẫu cho triage). Bước 06: procedural memory (chỉ dẫn).
 // =======================================================================
 
 require("../../_shared/polyfill");

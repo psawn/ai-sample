@@ -1,6 +1,8 @@
 // =======================================================================
 // FUNCTIONS, TOOLS & AGENTS - BƯỚC 1: FUNCTION CALLING
 //
+// Mục đích: cho LLM tự chọn gọi hàm bên ngoài thay vì tự bịa, và điều khiển việc đó bằng tool_choice.
+//
 // LLM tự quyết định có cần gọi hàm bên ngoài (tool) không, thay vì tự bịa.
 // Cần -> LLM trả tên hàm + tham số (JSON). Code chạy hàm, không phải LLM.
 //

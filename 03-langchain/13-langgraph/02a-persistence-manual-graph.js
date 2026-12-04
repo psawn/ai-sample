@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 2: PERSISTENCE (NHỚ HỘI THOẠI) - BẢN DỰNG GRAPH BẰNG TAY
 //
+// Mục đích: agent nhớ được các lượt trước trong cùng 1 cuộc hội thoại.
+//
 // Agent nhớ hội thoại qua nhiều lượt nhờ checkpointer (MemorySaver).
 // - Cùng thread_id: agent thấy toàn bộ lịch sử. Hỏi "cái nào ấm hơn" không cần nhắc lại SF, LA.
 // - Khác thread_id: hội thoại mới, không có ngữ cảnh cũ.

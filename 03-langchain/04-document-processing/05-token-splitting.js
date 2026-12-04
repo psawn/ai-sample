@@ -1,6 +1,8 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 5: CẮT THEO TOKEN
 //
+// Mục đích: cắt văn bản theo token thay vì theo ký tự.
+//
 // LLM tính giới hạn context và chi phí theo token, không phải ký tự.
 // -> Cắt theo token phản ánh đúng "sức chứa" thật của LLM hơn cắt theo ký tự.
 //

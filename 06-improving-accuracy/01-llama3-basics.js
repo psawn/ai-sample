@@ -2,6 +2,9 @@
 // HƯỚNG DẪN: PROMPT TEMPLATE & SINH SQL VỚI OLLAMA
 // =======================================================================
 //
+// Mục đích: thấy model chỉ đọc 1 chuỗi chữ có special token, sai template là trả lời hỏng,
+// và model nhỏ dễ bịa khi viết SQL khó.
+//
 // 1. CHAT MODEL & SPECIAL TOKEN:
 //    - Chat model không nhận "danh sách tin nhắn", nó chỉ đọc một chuỗi chữ dài.
 //    - Các vai (system, user, assistant) được phân tách bằng "special token" (ký hiệu riêng, VD: <|eot_id|>).
@@ -15,6 +18,12 @@
 // 3. RỦI RO KHI YÊU CẦU MODEL VIẾT SQL:
 //    - Câu lệnh càng phức tạp (VD: tính p95 - giá trị mà 95% số dòng nhỏ hơn) thì model nhỏ càng dễ sai.
 //    - Mỗi loại CSDL có cú pháp khác nhau -> model rất hay bịa cú pháp (đọc thấy hợp lý nhưng chạy thật mới báo lỗi).
+//
+// Luồng chạy main():
+//   1. Dựng prompt Llama 3 theo 3 cách -> cả 3 chuỗi giống hệt.
+//   2. Gửi template Llama 3 cho Qwen3 -> kỳ vọng trả lời lộn xộn.
+//   3-4. Template Qwen3 đúng: viết thiệp sinh nhật, kể chuyện cười (không system prompt).
+//   5. 4 câu SQL từ dễ tới khó (đếm dòng -> p95) -> câu p95 dễ sai cú pháp.
 // =======================================================================
 
 require("dotenv").config();

@@ -1,8 +1,11 @@
 // =======================================================================
 // UTIL - VÍ DỤ .bind() VÀ 'this' TRONG JAVASCRIPT
 //
+// Mục đích: hiểu vì sao phải .bind() khi tách method ra khỏi object.
 // 'this' = object đứng ngay trước dấu '.' cuối cùng, lúc gọi hàm.
 // Tách hàm ra khỏi object -> mất 'this'. Dùng .bind() để khóa cứng 'this'.
+//
+// Luồng chạy: gọi cùng 1 hàm theo 3 cách -> "GeminiClient", "undefined", "GeminiClient".
 //
 // Cùng pattern với embeddings.client.batchEmbedContents.bind(...)
 // ở extra-debug-embedding-errors.js.

@@ -49,7 +49,8 @@ require("../../../_shared/polyfill");
 //      VD câu doanh thu: model rào đón trước rồi mới đưa con số bịa, bị cắt trước con số
 //      → điểm grounding cao hơn thực tế, có thể lọt.
 //
-// 7. Luồng file (VD: tài liệu giới thiệu công ty giả định NovaTech):
+// 7. Luồng chạy main() (VD: tài liệu giới thiệu công ty giả định NovaTech):
+//    - Thiếu AWS credentials trong .env → báo lỗi và dừng.
 //    - Phần 1: Tạo guardrail grounding.
 //    - Phần 2: Không guardrail — hỏi thông tin không có trong tài liệu, model bịa số liệu.
 //    - Phần 3: Converse kèm guardrail — cùng câu hỏi, câu bịa bị chặn. In điểm từng filter.

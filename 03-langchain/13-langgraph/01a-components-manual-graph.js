@@ -1,11 +1,19 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 1: COMPONENTS (BẢN DỰNG GRAPH BẰNG TAY)
 //
+// Mục đích: hiểu bên trong agent có gì (node, edge, vòng lặp) bằng cách tự dựng graph.
+//
 // Agent nghiên cứu: trả lời câu hỏi, cần thì gọi tool web_search để tra cứu.
 // Agent dựng tay bằng StateGraph ở helpers/agent.js -> thấy rõ từng node chạy thế nào.
 // Hỏi từ dễ (không gọi tool) tới khó (nhiều tool nối tiếp).
 //
 // Bản createAgent (code gọn, hợp cho dự án thật): 01b-components-create-agent.js.
+//
+// Luồng xử lý 1 câu hỏi (graph ở helpers/agent.js):
+//   START -> llm: model đọc messages
+//   -> có tool_calls? Có -> action: chạy web_search, thêm ToolMessage -> quay lại llm.
+//                     Không -> END, message cuối là câu trả lời.
+// Câu dễ đi thẳng llm -> END. Câu khó lặp llm -> action nhiều vòng.
 // =======================================================================
 
 require("../../_shared/polyfill");

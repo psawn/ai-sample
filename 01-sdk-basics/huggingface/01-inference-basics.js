@@ -1,6 +1,8 @@
 // =======================================================================
 // HUGGING FACE - GỌI MODEL QUA INFERENCE API
 //
+// Mục đích: gọi nhiều loại model (chat, dịch, hỏi đáp) qua 1 client Hugging Face.
+//
 // 1 client dùng cho nhiều loại task, mỗi task chọn 1 model phù hợp:
 // 1. chatCompletion: chat tự do với LLM.
 // 2. translation: dịch văn bản (Việt -> Anh).
@@ -8,6 +10,10 @@
 //
 // provider: nơi chạy model thật (Hugging Face chỉ chuyển request tới).
 // Model không có ở provider đã chọn -> lỗi. Tra model hỗ trợ trên trang model của Hugging Face.
+//
+// Luồng chạy run(): đang bật questionAnswering, hỏi "What color is the fox?"
+// trên context cho sẵn -> kỳ vọng: "brown".
+// chat và translate đang tắt, bỏ comment để thử.
 // =======================================================================
 
 require("dotenv").config();

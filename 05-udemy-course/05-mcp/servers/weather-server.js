@@ -1,6 +1,8 @@
 // =======================================================================
 // MCP SERVER: WEATHER (Transport = SSE)
 //
+// Mục đích: viết MCP server chạy độc lập qua HTTP (SSE), nhiều client kết nối được.
+//
 // - Cung cấp 1 tool: get_weather.
 // - Cơ chế SSE: Server chạy độc lập như web server, client kết nối qua HTTP.
 //   => Phải bật server trước thì client mới kết nối được.

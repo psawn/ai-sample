@@ -1,9 +1,15 @@
 // =======================================================================
 // LANGCHAIN BASICS - 3 CÁCH GỌI MODEL: invoke / batch / stream
 //
+// Mục đích: biết 3 cách gọi model trong LangChain và khi nào dùng cách nào.
 // 1. invoke(): 1 input -> đợi xong -> nhận toàn bộ kết quả.
 // 2. batch(): nhiều input -> chạy song song -> nhận mảng kết quả.
 // 3. stream(): 1 input -> nhận từng mẩu text ngay khi model sinh ra.
+//
+// Luồng chạy main():
+//   1. invoke("Give me 4 good books to read") -> in cả câu trả lời 1 lần.
+//   2. batch(["Hello", "Give me 4 good books..."]) -> in 2 kết quả, đúng thứ tự input.
+//   3. stream(cùng câu hỏi) -> chữ hiện dần trên terminal.
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: REFLEXION AGENT BẰNG LANGGRAPH
 //
+// Mục đích: viết câu trả lời chính xác hơn Reflection bằng cách tự chỉ ra chỗ thiếu rồi search web để bổ sung.
+//
 // Ý tưởng: LLM tự trả lời -> tự chỉ ra điểm thiếu sót -> đề xuất từ khóa
 // -> search web lấy dữ liệu thực tế -> viết lại kèm trích dẫn. Lặp lại vài vòng.
 //
@@ -36,6 +38,9 @@
 // -> Đầu ra luôn ép theo đúng cấu trúc JSON schema { answer, reflection, search_queries }.
 // -> Thực chất tool chỉ dùng mảng `search_queries` để gọi API search, phần còn lại giữ trong state.
 //
+// Luồng chạy main(): lưu sơ đồ graph, rồi yêu cầu viết về AI-Powered SOC và các startup đã gọi vốn
+// -> draft -> search -> revise, lặp MAX_ITERATIONS = 2
+// -> in bài cuối (kèm trích dẫn) và toàn bộ state.
 // =======================================================================
 
 require("../../_shared/polyfill");

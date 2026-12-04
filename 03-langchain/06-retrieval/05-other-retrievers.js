@@ -1,6 +1,8 @@
 // =======================================================================
 // RETRIEVAL - BƯỚC 5: RETRIEVER KHÔNG DÙNG EMBEDDING (BM25)
 //
+// Mục đích: biết cách tìm theo từ khóa, không cần embedding.
+//
 // Ngoài vectorstore, còn cách tìm theo từ khóa (thống kê tần suất từ).
 // BM25 xếp hạng document theo mức độ khớp từ khóa với câu hỏi.
 // - Ưu: không dùng embedding -> không gọi Gemini API, không cần API key, không tốn quota.

@@ -1,10 +1,12 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 7: CHATBOT TERMINAL (AGENT + AgentExecutor + MEMORY)
 //
+// Mục đích: chatbot terminal dùng 3 Tool (thời tiết, Wikipedia, create_your_own) và nhớ hội thoại.
+//
 // Chatbot hỏi đáp qua terminal. Cùng pattern Agent + Memory như 06a-agent-executor.js,
 // thêm 1 Tool tự viết.
 //
-// Flow mỗi câu hỏi:
+// Luồng chạy main(), mỗi câu hỏi:
 // 1. User gõ câu hỏi.
 // 2. Agent gọi Tool nếu cần, trả lời dựa trên lịch sử chat.
 // 3. In câu trả lời, hỏi tiếp tới khi gõ "exit".

@@ -1,6 +1,8 @@
 // =======================================================================
 // FUNCTIONS, TOOLS & AGENTS - BƯỚC 2: LCEL (LangChain Expression Language)
 //
+// Mục đích: nắm các mảnh LCEL hay dùng: chain, RunnableMap, bind, fallbacks, invoke/batch/stream.
+//
 // LCEL nối các bước (prompt, model, parser, retriever...) thành chain bằng .pipe().
 // Mỗi bước là 1 Runnable: nhận input, trả output cho bước sau.
 //
@@ -10,6 +12,10 @@
 // 3. Bind: gắn sẵn tools vào model.
 // 4. Fallbacks: chain chính lỗi -> tự chạy chain dự phòng.
 // 5. Interface: invoke / batch / stream.
+//
+// Luồng chạy main(): đang bật interfaceDemo, chain "Tell me a short joke about {topic}":
+// invoke("bears") -> batch(["bears", "frogs"]) -> stream("bears", chữ hiện dần).
+// Demo 1-4 đang tắt, bỏ comment để thử.
 // =======================================================================
 
 require("../../_shared/polyfill");

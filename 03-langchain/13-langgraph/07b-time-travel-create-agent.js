@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 7: TIME TRAVEL (QUAY LẠI CHECKPOINT CŨ, RẼ NHÁNH) - BẢN createAgent
 //
+// Mục đích: làm time travel như 07a, với agent tạo bằng createAgent + middleware.
+//
 // Checkpointer lưu state sau mỗi bước. Ta quay lại 1 checkpoint cũ và chạy tiếp
 // theo nhiều cách khác nhau -> mỗi cách tạo 1 nhánh (branch) lịch sử riêng.
 //

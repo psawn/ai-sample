@@ -2,6 +2,8 @@
 // DEMO: CHAT NHỚ HỘI THOẠI THEO THREAD_ID (LANGGRAPH + POSTGRES)
 // =======================================================================
 //
+// Mục đích: chatbot nhớ hội thoại lâu dài: tắt chương trình, mở lại vẫn chat tiếp được.
+//
 // Mô tả demo:
 // - Chat với Gemini trên terminal. Tắt chương trình, mở lại cùng thread_id thì chat tiếp được.
 // - Mỗi lượt chỉ gửi tin nhắn MỚI. Lịch sử cũ do checkpointer tự nạp lại theo thread_id.
@@ -43,6 +45,12 @@
 //   VD thật: 2 lượt chat -> 4 blob messages: 237 -> 831 -> 1067 -> 1609 bytes.
 //   -> Chat càng dài, DB càng lớn, mỗi lượt gửi cho LLM càng nhiều token.
 //   -> Production thường cắt bớt (trimMessages) hoặc tóm tắt tin nhắn cũ. Bài này cố ý không cắt.
+//
+// Luồng chạy main():
+//   --list         -> in danh sách các cuộc chat đã lưu, rồi thoát.
+//   có / không <id> -> in lại lịch sử (nếu có), rồi mỗi tin nhắn = 1 lần chạy graph:
+//                     START -> chat (Gemini đọc toàn bộ messages) -> END.
+//   Thử: nói tên, thoát, chạy lại với cùng id rồi hỏi tên -> kỳ vọng AI vẫn nhớ.
 //
 // Bản production gọn hơn: createAgent({ model, tools, checkpointer }) của langchain v1.
 // Cùng cơ chế thread_id, chỉ là graph được dựng sẵn (xem 03-langchain/13-langgraph/02b).

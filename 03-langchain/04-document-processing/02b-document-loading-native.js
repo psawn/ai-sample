@@ -1,11 +1,14 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 2B: ĐỌC PDF BẰNG pdf-parse (KHÔNG DÙNG PDFLoader)
 //
-// Bản thay thế PDFLoader ở 02a-document-loading.js (@langchain/community đang bị sunset).
+// Mục đích: đọc PDF mà không phụ thuộc PDFLoader (@langchain/community đang bị sunset).
 // Tự làm việc của loader:
 // 1. pdf-parse đọc file PDF.
 // 2. Callback pagerender tách text theo từng trang.
 // 3. Mỗi trang -> 1 LangChain Document { pageContent, metadata }.
+//
+// Luồng chạy main(): đọc cùng file PDF như 02a
+// -> kỳ vọng in ra giống 02a: số trang, 500 ký tự đầu trang 1, metadata.
 // =======================================================================
 
 require("../../_shared/polyfill");

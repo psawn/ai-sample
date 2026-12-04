@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 6: AgentExecutor + MEMORY (BẢN CŨ)
 //
+// Mục đích: agent tự chạy vòng lặp Tool và nhớ được hội thoại.
+//
 // Nâng cấp từ 05-routing.js:
 // 1. AgentExecutor: tự chạy vòng lặp, đưa kết quả Tool về model tới khi model
 //    trả lời xong. Không cần tự viết route().

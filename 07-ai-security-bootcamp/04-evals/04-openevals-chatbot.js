@@ -1,7 +1,7 @@
 // =======================================================================
 // EVAL 4: OPENEVALS — CHẤM CHATBOT ĐỔI TRẢ BẰNG CODE
 //
-// Mục tiêu: hỏi chatbot 4 câu với 2 bản system prompt (`strict`, `loose`), dùng OpenEvals chấm từng câu trả lời.
+// Mục đích: hỏi chatbot 4 câu với 2 bản system prompt (`strict`, `loose`), dùng OpenEvals chấm từng câu trả lời.
 //
 // 1. OpenEvals là gì?
 //    - Thư viện các HÀM CHẤM câu trả lời LLM của LangChain.
@@ -28,7 +28,12 @@
 // 6. Import từ "openevals/llm" và "openevals/prompts", không import "openevals":
 //    "openevals" kéo theo gói `uuid@14` chỉ có bản ESM → `require()` trên Node 18 báo lỗi ERR_REQUIRE_ESM.
 //
-// 7. Chạy (ở thư mục gốc repo): node 07-ai-security-bootcamp/04-evals/04-openevals-chatbot.js
+// 7. Luồng chạy main():
+//    - Phần 1: prompt `strict`, hỏi 4 câu → in câu trả lời, ✅/❌ của từng judge kèm lý do.
+//    - Phần 2: prompt `loose`, cùng 4 câu → kỳ vọng rớt nhiều hơn `strict`.
+//    - Phần 3: tổng kết số câu đạt của mỗi bản.
+//
+// 8. Chạy (ở thư mục gốc repo): node 07-ai-security-bootcamp/04-evals/04-openevals-chatbot.js
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -1,6 +1,7 @@
 // =======================================================================
 // CHAINS - BƯỚC 1: LLMChain (CÁCH CŨ - LEGACY)
 //
+// Mục đích: biết cách viết chain cũ để đọc được code cũ.
 // Chain: nối nhiều bước xử lý (prompt -> model -> ...) để khỏi gọi tay từng bước.
 // LLMChain là chain đơn giản nhất: 1 prompt + 1 model.
 // chain.call({...biến}) tự làm 2 việc:

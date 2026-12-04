@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: TAVILY MAP + TAVILY EXTRACT
 //
+// Mục đích: lấy nội dung sạch từ 1 website để chuẩn bị nạp vào RAG.
+//
 // Phân biệt 2 công cụ:
 //   - TavilyMap    : Quét & thu thập danh sách URL từ trang gốc (CHƯA lấy nội dung).
 //   - TavilyExtract: Cào nội dung sạch (Markdown) từ danh sách URL (đã lọc rác/HTML).
@@ -8,11 +10,14 @@
 // Tại sao tách 2 bước thay vì dùng TavilyCrawl?
 //   -> Giúp xem và lọc bớt URL rác trước, tránh tốn credit cào nội dung thừa.
 //
-// Luồng xử lý (Flow):
+// Luồng chạy main():
 //   main()
 //     ├─ Demo 1: Map               -> Quét lấy danh sách URL.
 //     ├─ Demo 2: Extract 1 URL     -> Kiểm tra cấu trúc dữ liệu trả về.
 //     └─ Demo 3: Extract nhiều URL -> Chia batch, cào song song.
+//
+// Kỳ vọng: demo 1 in danh sách URL của python.langchain.com/docs/introduction/,
+// demo 2 in cấu trúc kết quả 1 trang, demo 3 cào tối đa 9 URL (3 batch x 3 URL).
 // =======================================================================
 
 require("../../_shared/polyfill");

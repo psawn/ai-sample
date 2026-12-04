@@ -1,6 +1,9 @@
 // =======================================================================
 // BÀI PHỤ: SELF-CONSISTENCY — ĐO XEM MODEL CÓ CHẮC KHÔNG
 // =======================================================================
+//
+// Mục đích: biết câu trả lời nào model chắc, câu nào đang đoán, bằng cách hỏi lại nhiều lần.
+//
 // Nên đọc trước: 01-llama3-basics.js (thấy model bịa),
 //   00-llm-fundamentals/02-sampling.js (vì sao hỏi cùng 1 câu mà mỗi lần ra 1 khác)
 //
@@ -25,6 +28,9 @@
 //
 // ----- CÁCH CHẠY -----
 // - Cần: GEMINI_API_KEY trong .env.
+//
+// Luồng chạy main(): hỏi 3 câu về PERCENTILE_CONT (PostgreSQL, SQLite, MySQL 8.0),
+// mỗi câu nhiều lần -> in các câu trả lời xếp theo số lần và tỷ lệ đồng thuận.
 // =======================================================================
 
 require("dotenv").config();

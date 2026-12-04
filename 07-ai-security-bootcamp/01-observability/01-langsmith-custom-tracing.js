@@ -3,6 +3,9 @@ require("../../_shared/polyfill");
 // =======================================================================
 // OBSERVABILITY 1: LANGSMITH — THEO DÕI CODE TỰ VIẾT (CUSTOM TRACING)
 //
+// Mục đích: xem được trên LangSmith cả code tự viết (không qua LangChain), lọc theo user,
+// và không để lộ email/SĐT trong trace.
+//
 // 1. LangSmith là gì?
 //    Trang web ghi lại toàn bộ hoạt động của ứng dụng AI trong mỗi lần chạy:
 //    hàm nào được gọi, input/output là gì, thời gian thực thi (latency),
@@ -36,6 +39,12 @@ require("../../_shared/polyfill");
 //
 // Chạy lệnh:
 //    node 07-ai-security-bootcamp/01-observability/01-langsmith-custom-tracing.js
+//
+// Luồng chạy main():
+//   1. "Làm sao phòng prompt injection?" -> trace doc_qa > search_docs + gemini_generate.
+//   2. 2 request của user "an" (có email) và "binh" (có SĐT) -> trace gắn user_id,
+//      email và SĐT bị che trước khi gửi lên LangSmith.
+//   Thiếu LANGSMITH_API_KEY: vẫn chạy, chỉ không đẩy trace lên.
 // =======================================================================
 
 require("dotenv").config();

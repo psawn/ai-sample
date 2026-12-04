@@ -1,10 +1,12 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 6: SỬA TOOL CALL TRƯỚC KHI CHẠY TIẾP - BẢN createAgent
 //
+// Mục đích: sửa tool call như 06a, bằng decision "edit" của middleware.
+//
 // Agent bị chặn trước khi gọi tool. Ta sửa tham số tool call rồi mới cho chạy.
 // Ví dụ: Model định tìm "weather in LA" (Los Angeles) -> đổi thành Louisiana.
 //
-// Luồng:
+// Luồng chạy main():
 // 1. agent.invoke() -> bị chặn, đọc tool call trong result.__interrupt__.
 // 2. Tạo decision { type: "edit", editedAction: { name, args } }.
 // 3. agent.invoke(new Command({ resume: { decisions } })) -> middleware thay tool call rồi chạy.
@@ -12,6 +14,8 @@
 // Cùng bài toán với 06a-modify-state-manual-graph.js. Khác biệt:
 // - Bản đó tự sửa tool_calls trong message, rồi gọi updateState() (dựa vào message id).
 // - Bản này không đụng tới message hay id. Middleware tự thay tool call.
+//
+// Kỳ vọng: in tool call ban đầu (LA), rồi kết quả cuối là thời tiết Louisiana.
 // =======================================================================
 
 require("../../_shared/polyfill");

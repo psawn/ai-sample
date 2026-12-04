@@ -51,7 +51,7 @@ require("../../_shared/polyfill");
 //        Câu hỏi có dữ liệu cá nhân → đặt `true` để log không lưu nội dung.
 //      + `vk-budget-demo`, `vk-mcp-demo`: key riêng cho 05-budget-and-prompt.js và 06-mcp.js.
 //
-// 4. Luồng file:
+// 4. Luồng chạy main():
 //    - Phần 0: Baseline — gọi thẳng Gemini, không qua gateway, để so sánh
 //    - Phần 1: Gọi qua gateway
 //    - Phần 2: Metadata — gắn user, session, feature vào log

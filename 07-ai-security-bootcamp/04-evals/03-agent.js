@@ -1,7 +1,7 @@
 // =======================================================================
 // EVAL 3: APP CẦN TEST — AGENT ĐỔI TRẢ CÓ GỌI TOOL
 //
-// Mục tiêu: agent nhỏ tự gọi tool `get_order` (tra đơn) và `create_return_label` (tạo phiếu trả hàng).
+// Mục đích: agent nhỏ tự gọi tool `get_order` (tra đơn) và `create_return_label` (tạo phiếu trả hàng).
 // File này không chạy trực tiếp: 03-promptfoo-agent.yaml gọi nó để chấm câu trả lời và các tool đã gọi.
 //
 // 1. Vòng lặp agent:

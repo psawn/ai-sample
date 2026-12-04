@@ -1,9 +1,10 @@
 // =======================================================================
 // GEMINI - LIỆT KÊ CÁC MODEL ĐANG DÙNG ĐƯỢC
 //
-// Gọi REST API của Google lấy danh sách model, chỉ in các model
+// Mục đích: biết chính xác tên model trước khi điền vào các file khác (vd "gemini-3.5-flash").
+//
+// Luồng chạy: gọi REST API của Google 1 lần, chỉ in các model
 // hỗ trợ "generateContent" (dùng được để sinh văn bản/chat).
-// Dùng để kiểm tra tên model trước khi điền vào các file khác (vd "gemini-3.5-flash").
 // =======================================================================
 
 require("dotenv").config();

@@ -1,6 +1,8 @@
 // =======================================================================
 // RETRIEVAL - DEBUG: VÌ SAO embedDocuments() "NUỐT" LỖI?
 //
+// Mục đích: tìm ra lỗi bị thư viện giấu đi khi embed nhiều chunk.
+//
 // Vấn đề:
 // 1. embedDocuments() không throw khi 1 batch lỗi (thường do rate limit).
 // 2. Bên trong dùng Promise.allSettled -> batch lỗi trả vector rỗng [].

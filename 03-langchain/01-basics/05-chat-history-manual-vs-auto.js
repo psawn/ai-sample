@@ -1,9 +1,13 @@
 // =======================================================================
 // LANGCHAIN BASICS - QUẢN LÝ CHAT HISTORY: TỰ TAY vs TỰ ĐỘNG
 //
+// Mục đích: cho chatbot nhớ được lượt trước, bằng 2 cách.
 // Model không tự nhớ. Mỗi lần gọi phải gửi kèm lịch sử chat (chat_history).
 // 1. Manual: tự tạo mảng, tự push, tự truyền vào invoke().
 // 2. Auto: RunnableWithMessageHistory làm hộ tất cả, theo sessionId.
+//
+// Luồng chạy main(): mỗi cách hỏi 2 câu: "Tên tôi là An." rồi "Tên tôi là gì?"
+// -> kỳ vọng cả 2 cách đều trả lời được "An".
 // =======================================================================
 
 require("../../_shared/polyfill");

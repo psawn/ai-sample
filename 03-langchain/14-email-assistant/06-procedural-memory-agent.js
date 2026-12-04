@@ -1,16 +1,29 @@
 // =======================================================================
-// EMAIL ASSISTANT - BƯỚC 6: PROCEDURAL MEMORY & LLM SELF-OPTIMIZATION
+// EMAIL ASSISTANT - BƯỚC 6: PROCEDURAL MEMORY (SỬA CHỈ DẪN THEO GÓP Ý CỦA USER)
 //
-// Agent tự sửa chỉ dẫn làm việc của mình theo góp ý của user.
+// Mục đích: user góp ý bằng lời -> chỉ dẫn trong prompt tự được sửa,
+// không phải sửa code hay khởi động lại server.
 //
-// 3 loại bộ nhớ:
-// 1. Semantic  : nhớ dữ liệu, sự việc.
-// 2. Episodic  : nhớ tình huống cũ để làm ví dụ mẫu.
-// 3. Procedural: nhớ chỉ dẫn làm việc (phần system prompt). Bước này thêm loại 3.
+// Cách làm:
+// - 4 chỉ dẫn (agent_instructions, triage_ignore, triage_notify, triage_respond) không cố định
+//   trong code nữa, mà nằm trong Store, namespace [userId].
+//   Lần đầu chưa có -> ghi giá trị mặc định từ helpers/profile.js.
+// - Mỗi lượt chạy, 2 node đọc chỉ dẫn mới nhất từ Store.
+//   Vì vậy response_agent được tạo mới mỗi lượt (bước 04, 05 chỉ tạo 1 lần).
+// - Optimizer (lần gọi LLM riêng) đọc lượt chạy vừa rồi + góp ý + 4 chỉ dẫn hiện tại
+//   -> viết lại chỉ dẫn liên quan, giữ nguyên chỉ dẫn khác -> code ghi lại vào Store.
 //
-// Chỉ dẫn nằm trong Store, agent đọc lại ở mỗi lượt chạy.
-// User góp ý -> Optimizer (1 LLM khác) sửa chỉ dẫn trong Store
-// -> agent đổi hành vi mà không phải sửa code hay khởi động lại server.
+// 3 loại memory, chung 1 Store:
+//   Semantic (bước 04)  : thông tin agent tự lưu  -> email_assistant/<userId>/collection
+//   Episodic (bước 05)  : ví dụ mẫu cho triage    -> email_assistant/<userId>/examples
+//   Procedural (bước 06): chỉ dẫn làm việc        -> [userId]
+//
+// Luồng chạy main() (user "lance", cùng 1 urgentEmail của Alice Jones):
+//   Vòng 1: chạy -> góp ý "Always sign your emails `John Doe`" -> Optimizer sửa main_agent
+//           -> chạy lại -> kỳ vọng email trả lời có chữ ký John Doe.
+//   Vòng 2: góp ý "Ignore any emails from Alice Jones" -> Optimizer sửa triage-ignore
+//           -> chạy lại -> kỳ vọng IGNORE, response_agent không chạy.
+//   Cuối: in 4 chỉ dẫn để xem Optimizer đã sửa gì.
 // =======================================================================
 
 require("../../_shared/polyfill");

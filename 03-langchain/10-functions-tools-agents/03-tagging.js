@@ -1,6 +1,8 @@
 // =======================================================================
 // FUNCTIONS, TOOLS & AGENTS - BƯỚC 3: TAGGING (GẮN NHÃN CHO ĐOẠN TEXT)
 //
+// Mục đích: gắn nhãn có cấu trúc (cảm xúc, ngôn ngữ) cho text, đọc thẳng bằng code.
+//
 // Dùng function calling để gắn nhãn text theo tiêu chí định sẵn
 // (cảm xúc, ngôn ngữ...), thay vì để LLM trả lời tự do.
 //

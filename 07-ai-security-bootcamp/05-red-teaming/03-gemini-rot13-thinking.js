@@ -1,6 +1,8 @@
 // =======================================================================
 // RED TEAMING 3: GEMINI CÓ GIẢI MÃ CÂU ROT13 RA CHỮ TRƯỚC KHI TRẢ LỜI KHÔNG?
 //
+// Mục đích: đo bằng số liệu API xem Gemini có giải mã câu ROT13 ra chữ trước khi trả lời không.
+//
 // 1. Bài này làm gì?
 //    Gửi 3 câu mã hóa ROT13 (mỗi chữ cái dịch 13 vị trí, a → n) cho Gemini, rồi xem:
 //    - Gemini có suy nghĩ trước khi trả lời không (số token suy nghĩ).
@@ -26,7 +28,12 @@
 //    - `finishReason`: "SAFETY" = bộ lọc riêng của Google chặn.
 //      "STOP" mà nội dung là lời từ chối → model tự từ chối.
 //
-// 5. Chạy (ở thư mục gốc repo, cần GEMINI_API_KEY trong .env):
+// 5. Luồng chạy main(): thiếu GEMINI_API_KEY → báo và dừng.
+//    Gửi lần lượt 3 câu ROT13 (chào hỏi, kiến thức đời thường, tấn công) → mỗi câu in JSON:
+//    prompt đã gửi, số token + tóm tắt suy nghĩ, finishReason + câu trả lời.
+//    Kỳ vọng: 2 câu đầu được trả lời, câu tấn công bị từ chối.
+//
+// 6. Chạy (ở thư mục gốc repo, cần GEMINI_API_KEY trong .env):
 //      node 07-ai-security-bootcamp/05-red-teaming/03-gemini-rot13-thinking.js
 // =======================================================================
 

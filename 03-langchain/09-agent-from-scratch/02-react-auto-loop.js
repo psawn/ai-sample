@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENT FROM SCRATCH - BƯỚC 2: ReAct AGENT TỰ ĐỘNG HÓA VÒNG LẶP
 //
+// Mục đích: để code tự chạy vòng lặp ReAct, không phải gọi tay từng bước như 01.
+//
 // File 01 chạy tay từng bước. File này để hàm query() tự làm hết.
 //
 // Flow mỗi vòng:

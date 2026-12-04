@@ -1,6 +1,8 @@
 // =======================================================================
 // QA - BƯỚC 6: ĐÁNH GIÁ RAG BẰNG QAEvalChain
 //
+// Mục đích: biết RAG trả lời đúng hay sai bằng cách cho LLM chấm, thay vì tự đọc từng câu.
+//
 // Dùng LLM làm "giám khảo" chấm hệ thống RAG.
 //
 // Flow:

@@ -1,6 +1,8 @@
 // =======================================================================
 // EMAIL ASSISTANT (TYPESAFE) - BƯỚC 1: TRIAGE (PHÂN LOẠI EMAIL)
 //
+// Mục đích: phân loại email bằng xác suất của từng lựa chọn, thay vì để LLM sinh JSON.
+//
 // Phân loại email (ignore / notify / respond), kèm spam và mức khẩn, rồi chọn hành động.
 // Viết lại từ 03-langchain/14-email-assistant/01-triage-classifier.js (gọi tắt: "file gốc").
 //

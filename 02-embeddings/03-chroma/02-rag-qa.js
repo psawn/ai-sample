@@ -1,6 +1,8 @@
 // =======================================================================
 // CHROMA - RAG HỎI ĐÁP VỀ APPLE
 //
+// Mục đích: cho LLM trả lời câu hỏi về Apple dựa trên tài liệu có sẵn, thay vì tự nhớ (dễ bịa).
+//
 // RAG = Retrieval-Augmented Generation.
 // 1. Retrieval: tìm đoạn tài liệu liên quan nhất trong Chroma.
 // 2. Augmented: nhét đoạn đó vào prompt làm context.
@@ -10,6 +12,12 @@
 //
 // Cần chạy Chroma server trước:
 //   docker run -d --name chroma -p 8000:8000 chromadb/chroma
+//
+// Luồng chạy main() (hỏi lặp tới khi gõ "exit"):
+//   1. ensurePopulated: collection "apple-knowledge" trống -> nạp 6 đoạn tài liệu.
+//   2. Bạn hỏi -> query Chroma lấy 1 đoạn gần nhất -> đưa vào prompt -> Gemini trả lời.
+//   Thử: "Ai là CEO của Apple?" -> kỳ vọng: Tim Cook.
+//   Câu hỏi cần 2 đoạn tài liệu sẽ thiếu context (chỉ lấy nResults = 1).
 // =======================================================================
 
 require("dotenv").config();

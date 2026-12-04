@@ -1,10 +1,13 @@
 // =======================================================================
 // QA - BƯỚC 1: EMBED CATALOG SẢN PHẨM TỪ FILE CSV
 //
-// Flow:
-// 1. CSVLoader: mỗi dòng CSV -> 1 Document.
-// 2. Embed từng Document, lưu vào MemoryVectorStore (RAM).
-// 3. similaritySearch: tìm sản phẩm gần nghĩa với câu hỏi nhất.
+// Mục đích: biến catalog sản phẩm (CSV) thành dữ liệu tìm được theo nghĩa.
+//
+// Luồng chạy main():
+//   1. CSVLoader: mỗi dòng CSV -> 1 Document. In số Document.
+//   2. Embed từng Document, lưu vào MemoryVectorStore (RAM).
+//   3. similaritySearch câu "shirts with sun protection..." (k = 4)
+//      -> kỳ vọng: 4 sản phẩm áo có chống nắng.
 // =======================================================================
 
 require("../../_shared/polyfill");

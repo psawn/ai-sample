@@ -1,6 +1,8 @@
 // =======================================================================
 // RETRIEVAL - BƯỚC 4: CONTEXTUAL COMPRESSION
 //
+// Mục đích: chỉ đưa cho LLM phần thật sự liên quan trong mỗi document tìm được.
+//
 // Document tìm được thường dài, nhiều đoạn không liên quan câu hỏi.
 // Gửi nguyên cho LLM -> tốn token, dễ trả lời sai.
 // Giải pháp: 1 LLM đọc từng document, chỉ giữ phần liên quan tới câu hỏi.

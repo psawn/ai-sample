@@ -1,6 +1,8 @@
 // =======================================================================
 // DOCUMENT PROCESSING - BƯỚC 4: CẮT FILE PDF THÀNH CHUNK
 //
+// Mục đích: cắt file PDF thật thành chunk mà vẫn giữ số trang của từng chunk.
+//
 // Ghép 2 bước load + split:
 // 1. PDFLoader đọc PDF -> mỗi trang 1 Document.
 // 2. splitDocuments() cắt từng Document thành nhiều chunk nhỏ.
@@ -8,6 +10,9 @@
 // splitDocuments() giữ nguyên metadata gốc (vd: số trang) cho từng chunk
 // -> khi trả lời, trích dẫn được chunk đến từ trang nào.
 // (splitText() chỉ nhận/trả string, mất metadata.)
+//
+// Luồng chạy main(): đọc MachineLearning-Lecture01.pdf, cắt mỗi trang (chunkSize 1000)
+// -> in số trang gốc và số chunk (nhiều hơn số trang).
 // =======================================================================
 
 require("../../_shared/polyfill");

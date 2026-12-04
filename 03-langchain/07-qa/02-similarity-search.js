@@ -1,6 +1,8 @@
 // =======================================================================
 // QA - BƯỚC 2: SIMILARITY SEARCH TRÊN CATALOG
 //
+// Mục đích: biết kết quả tìm được giống câu hỏi đến đâu, để bỏ kết quả không liên quan.
+//
 // Tìm sản phẩm liên quan tới câu hỏi bằng similarity search.
 // Đây là bước "Retrieval" trong RAG: chỉ tìm tài liệu, chưa gọi LLM trả lời.
 //

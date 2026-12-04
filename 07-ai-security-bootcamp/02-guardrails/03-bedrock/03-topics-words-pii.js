@@ -45,7 +45,8 @@ require("../../../_shared/polyfill");
 //    - Regex: không che được câu hỏi, kể cả có `inputAction`.
 //    - BLOCK thì chặn ở cả 2 chiều, không cần đặt thêm gì.
 //
-// 6. Luồng file:
+// 6. Luồng chạy main():
+//    - Thiếu AWS credentials trong .env → báo lỗi và dừng.
 //    - Phần 1: Topic — chặn tư vấn pháp lý, y tế. Test nhiều cách hỏi.
 //    - Phần 2: Word filter — chặn tên đối thủ, mã nội bộ, từ tục.
 //    - Phần 3: Regex tự viết — che mã nhân viên, mã ticket; chặn AWS key (kiểm tra câu trả lời).

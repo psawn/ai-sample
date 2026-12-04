@@ -1,6 +1,8 @@
 // =======================================================================
 // EMAIL ASSISTANT (TYPESAFE) - BƯỚC 3: GHÉP TRIAGE + RESPONSE AGENT THÀNH 1 GRAPH
 //
+// Mục đích: email agent đủ vòng lặp nhiều bước, mọi quyết định điều hướng do TypeSafe ra.
+//
 // Email agent hoàn chỉnh: phân loại email, rồi gọi tool nhiều bước tới khi xử lý xong.
 // Viết lại từ 03-langchain/14-email-assistant/03-full-email-agent.js (gọi tắt: "file gốc").
 //

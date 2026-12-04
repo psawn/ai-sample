@@ -1,12 +1,8 @@
 // =======================================================================
 // LANGCHAIN BASICS - PROMPT TEMPLATE
 //
-// Prompt template: prompt có chỗ trống {biến}. Viết 1 lần, dùng lại nhiều lần
-// bằng cách điền giá trị khác nhau qua formatMessages().
-//
-// Flow:
-// 1. formatMessages({ biến }) -> mảng messages.
-// 2. model.invoke(messages) -> AIMessage.
+// Mục đích: viết prompt 1 lần, dùng lại nhiều lần với giá trị khác nhau.
+// Prompt template: prompt có chỗ trống {biến}, điền giá trị qua formatMessages().
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -1,11 +1,20 @@
 // =======================================================================
 // GEMINI - CHATBOT ĐẶT VÉ MÁY BAY CÓ TOOL (FUNCTION CALLING)
 //
+// Mục đích: chatbot tự tra chuyến bay và đặt vé bằng tool, thay vì tự bịa câu trả lời.
+//
 // 1. Khai báo tool (tên + mô tả + tham số) cho model qua functionDeclarations.
 // 2. Model không tự chạy tool, chỉ trả "yêu cầu gọi tool" + tham số.
 // 3. Code chạy tool, gửi kết quả lại cho model, lặp tới khi model trả lời bằng text.
 //
 // MAX_TOOL_STEPS: giới hạn số vòng gọi tool trong 1 lượt, tránh model lặp vô hạn.
+//
+// Luồng chạy (chat() lặp tới khi gõ "exit"):
+//   1. Bạn gõ câu hỏi -> askGemini gửi history kèm 2 tool: getFlightInfo, bookFlight.
+//   2. Model gọi tool -> code chạy hàm giả lập (MOCK_FLIGHTS), gửi kết quả lại. Lặp.
+//   3. Model trả lời bằng text -> in ra. Lỗi -> bỏ cả lượt khỏi history.
+//   Thử: "có chuyến nào đi Đà Nẵng không?" -> kỳ vọng gọi getFlightInfo, liệt kê chuyến bay.
+//
 // Bản LangChain cùng ví dụ: ../../03-langchain/10-functions-tools-agents/extra-flight-booking-tool-calling.js.
 // =======================================================================
 

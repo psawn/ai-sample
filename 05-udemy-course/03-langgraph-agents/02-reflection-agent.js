@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: REFLECTION AGENT BẰNG LANGGRAPH
 //
+// Mục đích: cải thiện kết quả bằng vòng "viết -> tự góp ý -> viết lại", không cần dữ liệu ngoài.
+//
 // Ý tưởng: LLM tự viết tweet -> tự góp ý -> viết lại, lặp vài vòng để tốt dần.
 //
 //   START -> generate --(> 6 messages)--> END
@@ -18,6 +20,9 @@
 // "Reflection" là design pattern, nơi hệ thống sử dụng một bước "tự phản biện" (self-reflection) 
 // hoặc một agent đóng vai trò như giám khảo (judge) để đánh giá câu trả lời 
 // hoặc kết quả truy xuất của mô hình chính trước khi trả về cho người dùng
+//
+// Luồng chạy main(): lưu sơ đồ graph, rồi đưa 1 tweet về Tool Calling của LangChain
+// -> generate, reflect lặp tới khi messages vượt 6 -> in toàn bộ messages (các bản tweet + góp ý).
 // =======================================================================
 
 require("../../_shared/polyfill");

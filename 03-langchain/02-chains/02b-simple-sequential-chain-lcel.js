@@ -1,13 +1,15 @@
 // =======================================================================
 // CHAINS - BƯỚC 2: SimpleSequentialChain (CÁCH MỚI - LCEL)
 //
-// Chạy nhiều bước nối tiếp: output bước trước -> input bước sau.
-// Luồng: tên sản phẩm -> tên công ty -> mô tả công ty.
+// Mục đích: viết lại bước 02a bằng LCEL: output bước trước -> input bước sau.
 //
 // Cách làm:
 // 1. Mỗi bước là 1 chain nhỏ: prompt.pipe(model).pipe(parser).
 //    StringOutputParser: trả string thuần, thay vì AIMessage.
 // 2. RunnableSequence.from([bước 1, bước 2, ...]): nối các bước lại.
+//
+// Luồng chạy main(): { input: "Queen Size Sheet Set" }
+// -> bước 1 đặt tên công ty -> gói thành { input } -> bước 2 viết mô tả 20 từ -> in mô tả.
 //
 // So sánh với cách cũ: 02a-simple-sequential-chain-legacy.js.
 // =======================================================================

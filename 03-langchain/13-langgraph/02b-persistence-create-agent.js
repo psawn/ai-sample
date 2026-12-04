@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 2: PERSISTENCE (NHỚ HỘI THOẠI) - BẢN createAgent
 //
+// Mục đích: làm cùng việc như 02a bằng createAgent (truyền checkpointer qua option).
+//
 // Agent nhớ hội thoại qua nhiều lượt nhờ checkpointer.
 // createAgent nhận checkpointer qua option -> không cần tự viết class Agent.
 //

@@ -1,6 +1,9 @@
 // =======================================================================
 // LLM FUNDAMENTALS 2: SAMPLING — VÌ SAO CÙNG CÂU HỎI MÀ MỖI LẦN 1 KHÁC
 //
+// Mục đích: thấy temperature và topK làm câu trả lời thay đổi ra sao,
+// và vì sao temperature 0 vẫn chưa chắc lặp lại y hệt.
+//
 // Model viết câu trả lời như thế nào?
 // - Model viết từng token một. Mỗi bước, nó chấm điểm xác suất cho MỌI token
 //   có thể viết tiếp. VD sau "Quán cà phê Mây ..." có thể là:
@@ -24,6 +27,13 @@
 // - Eval / Text-to-SQL: đặt temperature 0 để bớt dao động, NHƯNG vẫn chạy mỗi câu
 //   vài lần rồi lấy trung bình. Đừng kết luận từ 1 lần chạy.
 // - Viết sáng tạo, sinh dữ liệu đa dạng: temperature cao hơn.
+//
+// Luồng chạy main(): gửi cùng 1 prompt (đặt tên quán cà phê) 5 lần cho mỗi cấu hình,
+// in các câu trả lời và đếm số câu khác nhau.
+//   1. temperature 0          -> kỳ vọng: gần như giống nhau.
+//   2. temperature 1          -> khác nhau nhiều hơn.
+//   3. temperature 2          -> khác nhau nhiều nhất.
+//   4. temperature 2, topK 1  -> lý thuyết giống hệt, thực tế vẫn có câu khác.
 // =======================================================================
 
 require("dotenv").config();

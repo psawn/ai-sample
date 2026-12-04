@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 3: STREAMING TỪNG TOKEN - BẢN DỰNG GRAPH BẰNG TAY
 //
+// Mục đích: hiện câu trả lời dần trên màn hình, người dùng không phải chờ.
+//
 // In câu trả lời dần từng mẩu chữ (chunk) ngay khi Model sinh ra, giống ChatGPT.
 // - .stream(): trả kết quả sau mỗi node chạy xong.
 // - .streamEvents(): trả event chi tiết hơn, kể cả từng chunk chữ Model đang sinh.

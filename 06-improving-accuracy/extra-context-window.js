@@ -1,6 +1,9 @@
 // =======================================================================
 // BÀI PHỤ: CONTEXT WINDOW — NHÉT CÀNG NHIỀU VÀO PROMPT CÀNG TỐT?
 // =======================================================================
+//
+// Mục đích: đo xem nhét cả schema lớn vào prompt thì tốn thêm gì (tiền, thời gian, độ chính xác).
+//
 // Nên đọc trước: 00-llm-fundamentals/01-tokenization.js (token là gì)
 //
 // Context window = độ dài tối đa (tính bằng token) model đọc được trong 1 lần gọi.
@@ -25,6 +28,10 @@
 //
 // ----- CÁCH CHẠY -----
 // - Cần: GEMINI_API_KEY trong .env.
+//
+// Luồng chạy main():
+//   1. Kim ở giữa, 20 / 200 / 1000 bảng -> bảng số token, thời gian, đúng/sai.
+//   2. 1000 bảng, kim ở đầu và cuối -> so với kim ở giữa.
 // =======================================================================
 
 require("dotenv").config();

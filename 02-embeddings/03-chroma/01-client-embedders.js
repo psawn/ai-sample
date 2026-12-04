@@ -1,6 +1,9 @@
 // =======================================================================
 // CHROMA - SO SÁNH 2 EMBEDDING MODEL (LOCAL vs GEMINI)
 //
+// Mục đích: thấy đổi embedding model làm kết quả tìm kiếm khác nhau,
+// và dùng Chroma để không phải tự lưu, tự so vector.
+//
 // Cùng dữ liệu, cùng câu hỏi, đổi embedding model -> kết quả tìm kiếm khác nhau.
 // - Default (ONNX MiniLM-L6-v2): chạy local, miễn phí, nhanh, nhưng hiểu tiếng Việt kém.
 // - Gemini: gọi API, tốn phí/mạng, nhưng hiểu nghĩa đa ngôn ngữ (cả tiếng Việt) tốt hơn.
@@ -13,6 +16,12 @@
 //
 // Cần chạy Chroma server trước:
 //   docker run -d --name chroma -p 8000:8000 chromadb/chroma
+//
+// Luồng xử lý (queryWith, chạy 1 lần cho mỗi model):
+//   getOrCreateCollection gắn embeddingFunction
+//   -> add() 3 câu mẫu: Chroma tự embed, lưu vào collection
+//   -> query("con vật ngoài đường"): Chroma embed câu hỏi bằng cùng model -> trả câu gần nhất.
+// Kỳ vọng: "Con chó chạy trong công viên". Gemini dễ tìm đúng hơn model local.
 // =======================================================================
 
 require("dotenv").config();

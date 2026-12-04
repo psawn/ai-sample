@@ -1,12 +1,16 @@
 // =======================================================================
 // CHROMA - TÌM ẢNH BẰNG MÔ TẢ TEXT (CLIP)
 //
-// 1. CLIP embed được cả ảnh và text vào cùng 1 không gian vector.
-// 2. Index: embed từng ảnh trong thư mục images/samples/, lưu vào Chroma.
-// 3. Search: embed câu mô tả -> tìm ảnh có vector gần nhất.
+// Mục đích: tìm ảnh bằng câu mô tả, không cần gắn tag hay đặt tên file.
 //
-// Tìm ảnh bằng ý nghĩa, không cần gắn tag hay đặt tên file.
+// Cách làm: CLIP embed được cả ảnh và text vào cùng 1 không gian vector.
+// -> vector câu mô tả gần vector ảnh có nội dung đó.
 // CLIP chạy local (@huggingface/transformers), không gọi API. Lần đầu tải model về máy.
+//
+// Luồng chạy main() (hỏi lặp tới khi gõ "exit"):
+//   1. Index: embed các ảnh mới trong images/samples/ (ở gốc repo), lưu vào Chroma.
+//      Ảnh đã index (theo tên file) thì bỏ qua.
+//   2. Bạn gõ mô tả -> embed text -> in 3 ảnh gần nhất kèm distance (càng nhỏ càng giống).
 //
 // Cần chạy Chroma server trước:
 //   docker run -d --name chroma -p 8000:8000 chromadb/chroma

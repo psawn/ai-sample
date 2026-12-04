@@ -1,7 +1,7 @@
 // =======================================================================
 // EVAL 7: DEEPEVAL — CHẤM AGENT BẰNG 6 METRIC AGENT CÓ SẴN
 //
-// Mục tiêu: chấm agent đổi trả (tool và chính sách giống 03-agent.js) bằng 6 metric agent của DeepEval.
+// Mục đích: chấm agent đổi trả (tool và chính sách giống 03-agent.js) bằng 6 metric agent của DeepEval.
 //
 // 1. Mỗi vòng của agent có 4 phần, lặp tới khi đủ thông tin:
 //      Plan (nghĩ cần làm gì) → Tool call (gọi tool kèm tham số) → Observation (kết quả tool) → Answer
@@ -17,7 +17,7 @@
 //      - StepEfficiency:  có bước thừa, gọi tool lặp không?
 //      - TaskCompletion:  có làm xong việc user nhờ không?
 //
-// 3. File chạy 2 phần:
+// 3. Luồng chạy main(): chạy 2 phần:
 //    - Phần 1 (nhóm 1): 3 test case viết tay, mỗi ca 1 kiểu lỗi → thấy rõ 2 metric khác nhau thế nào.
 //        Case                                   Tool correctness   Argument correctness
 //        A. Đúng tool, đúng đơn A100            1                  cao

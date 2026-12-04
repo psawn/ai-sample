@@ -1,6 +1,8 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 3: 3 CHIẾN LƯỢC GỘP DOCUMENT (CHAIN TYPE)
 //
+// Mục đích: so 3 cách đưa nhiều chunk cho LLM, để biết khi nào dùng cách nào.
+//
 // Retriever trả nhiều chunk. Gửi cho LLM thế nào?
 // 1. stuff: nhét hết vào 1 prompt, gọi LLM 1 lần.
 //    Nhanh, rẻ. Nhiều chunk dễ vượt giới hạn context.

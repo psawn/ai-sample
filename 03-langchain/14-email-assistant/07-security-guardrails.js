@@ -1,13 +1,19 @@
 // =======================================================================
-// EMAIL ASSISTANT - BƯỚC 7: TÍCH HỢP BẢO VỆ & AN TOÀN (GUARDRAILS)
+// EMAIL ASSISTANT - BƯỚC 7: GUARDRAILS (LỚP BẢO VỆ)
 //
-// Phát triển từ Bước 3 (Triage + Response Agent), bổ sung 4 lớp bảo vệ:
-//   1. security_check (Node): Dùng LLM quét prompt injection; dừng ngay nếu phát hiện tấn công.
-//   2. openAIModerationMiddleware: Kiểm tra nội dung độc hại (Input/Output) qua OpenAI Moderation API.
-//   3. piiMiddleware: Ẩn thông tin nhạy cảm (thẻ tín dụng, API key) trước khi gửi tới LLM.
-//   4. toolGuard (Middleware): Giới hạn gửi email/mời họp trong domain nội bộ để tránh rò rỉ dữ liệu.
+// Mục đích: chặn email độc trước khi agent hành động, và chặn agent làm việc nguy hiểm.
+// Dựa trên bước 03 (không có memory), thêm 4 lớp:
+//   1. security_check (node mới, chạy đầu tiên): LLM kiểm tra prompt injection, có -> dừng.
+//   2. openAIModerationMiddleware: kiểm tra nội dung độc hại ở input và output.
+//   3. piiMiddleware: che số thẻ (mask) và API key (redact) trước khi gửi tới LLM.
+//   4. toolGuard: chặn write_email, schedule_meeting tới địa chỉ ngoài company.com.
+// Lớp 2-4 là middleware gắn vào response_agent, chạy quanh mỗi lần gọi LLM hoặc tool.
 //
-// Luồng xử lý (Graph): START -> security_check -> triage_router -> response_agent -> END
+// Graph:
+//   START -> security_check --(an toàn)--> triage_router --(respond)--> response_agent
+//                          --(injection)--> END         --(ignore/notify)--> END
+//
+// Cần OPENAI_API_KEY cho lớp 2 (Moderation API của OpenAI).
 // =======================================================================
 
 require("../../_shared/polyfill");

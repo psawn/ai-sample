@@ -9,6 +9,9 @@
 // 3. Execution        : Gọi ollama.chat() truyền mảng tools trực tiếp mỗi lần lặp.
 // 4. Tool Call Format : Đọc tên/tham số từ `toolCall.function` thay vì root object.
 // 5. Tool Response    : Push message với `role: "tool"` (Ollama tự map với tool call gần nhất).
+//
+// Luồng chạy main(): cùng câu hỏi như 01 -> model gọi get_product_price rồi apply_discount
+// -> kỳ vọng giá sau giảm 1000.99.
 // =======================================================================
 
 require("dotenv").config();

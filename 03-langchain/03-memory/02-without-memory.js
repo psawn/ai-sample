@@ -1,8 +1,12 @@
 // =======================================================================
 // MEMORY - BƯỚC 2: KHÔNG CÓ MEMORY THÌ SAO?
 //
-// Model không tự nhớ gì giữa các lần gọi. Mỗi lần invoke() là độc lập.
-// -> Hỏi "Tên tôi là gì?" ở lần 2, model không biết vì không có lịch sử.
+// Mục đích: thấy vấn đề trước khi học cách giải: model không tự nhớ gì giữa các lần gọi.
+// Mỗi lần invoke() là độc lập.
+//
+// Luồng chạy main():
+//   1. "Xin chào, tôi tên là An."
+//   2. "Tên tôi là gì?" -> kỳ vọng: model không biết, vì không có lịch sử.
 //
 // Cách khắc phục: tự gửi kèm lịch sử mỗi lần gọi (03-all-history.js).
 // =======================================================================

@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 3: STREAMING TỪNG TOKEN - BẢN createAgent
 //
+// Mục đích: stream từng chunk như 03a, với agent tạo bằng createAgent.
+//
 // In câu trả lời dần từng mẩu chữ (chunk) ngay khi Model sinh ra.
 // Agent tạo bằng createAgent, không tự dựng graph.
 //

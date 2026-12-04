@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENTS - BƯỚC 1: TOOL DỰNG SẴN (CALCULATOR, WIKIPEDIA) - CÁCH CŨ (ReAct)
 //
+// Mục đích: dùng agent có sẵn Tool (Calculator, Wikipedia), cách cũ ReAct.
+//
 // Agent = LLM + Tools:
 // - LLM: đọc câu hỏi, quyết định trả lời luôn hay gọi Tool nào.
 // - Tool: làm đúng 1 việc LLM yêu cầu, không tự quyết định.

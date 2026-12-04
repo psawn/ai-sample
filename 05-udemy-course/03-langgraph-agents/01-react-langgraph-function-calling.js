@@ -1,6 +1,8 @@
 // =======================================================================
 // DEMO: REACT AGENT BẰNG LANGGRAPH + FUNCTION CALLING
 //
+// Mục đích: tự dựng graph ReAct (thứ createAgent dựng sẵn) để thấy rõ vòng lặp reason -> act.
+//
 // Tự dựng ReAct Agent bằng StateGraph (createAgent() dựng sẵn đúng graph này).
 // Bản tự viết node chạy tool, không dùng ToolNode: ../../03-langchain/13-langgraph/helpers/agent.js
 //
@@ -18,6 +20,10 @@
 // việc chọn đường do hàm riêng (shouldContinue) làm.
 // Dùng khi: chỉ cần đọc state để rẽ nhánh (vd: vòng lặp ReAct).
 // So sánh cách dùng Command: ../../03-langchain/14-email-assistant/03-full-email-agent.js
+//
+// Luồng chạy main(): lưu sơ đồ graph ra images/graphs/, rồi hỏi
+// "What is the temperature in Tokyo? List it and then triple it"
+// -> agent_reason gọi TavilySearch -> act -> agent_reason gọi triple -> act -> trả lời.
 // =======================================================================
 
 require("../../_shared/polyfill");

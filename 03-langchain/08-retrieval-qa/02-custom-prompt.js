@@ -1,6 +1,7 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 2: PROMPT TÙY CHỈNH & TÀI LIỆU NGUỒN
 //
+// Mục đích: bắt LLM chỉ trả lời theo tài liệu, và xem được nó dựa vào đoạn nào.
 // Nâng cấp từ 01-basic.js:
 // 1. Prompt tùy chỉnh: chỉ dựa vào context, không bịa, trả lời ngắn.
 // 2. In result.context: các chunk đã dùng để trả lời.

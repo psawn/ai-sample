@@ -1,6 +1,8 @@
 // =======================================================================
 // GUARDRAILS 2: DÙNG NEMO GUARDRAILS THẬT — JS GỌI NEMO SERVER QUA HTTP
 //
+// Mục đích: dùng NeMo Guardrails thật từ JS, và so với bản tự viết ở bài 1.
+//
 // Thuật ngữ:
 //   - Rail: 1 bước kiểm tra. Input rail kiểm tra câu hỏi, output rail kiểm tra câu trả lời của LLM.
 //   - Intent: ý định của câu hỏi (chào hỏi, hỏi HR, jailbreak...).
@@ -63,6 +65,9 @@
 // Chạy lệnh (khi server đã bật, từ thư mục gốc repo):
 //    node 07-ai-security-bootcamp/02-guardrails/02-nemo/call-nemo-server.js
 //    Thêm --no-prompts ở cuối → ẩn prompt gửi LLM cho log ngắn lại.
+//
+// Luồng chạy main(): kiểm tra NeMo server (chưa bật -> báo và thoát),
+// chạy cùng TEST_CASES như bài 1 qua 3 phần ở mục 4 -> in log từng câu và bảng tổng kết.
 // =======================================================================
 
 require("dotenv").config();

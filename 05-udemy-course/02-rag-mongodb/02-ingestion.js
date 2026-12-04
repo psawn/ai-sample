@@ -1,7 +1,10 @@
 // =======================================================================
 // DEMO: INGESTION - NẠP TÀI LIỆU VÀO VECTOR DATABASE (BƯỚC 1 RAG)
 //
-// Luồng xử lý (Flow):
+// Mục đích: nạp tài liệu (file .txt và website python.langchain.com) vào MongoDB Atlas
+// để file 03 tìm kiếm. Chạy lại chỉ nạp phần đã thay đổi.
+//
+// Luồng chạy main():
 //   main
 //    ├─ prepareVectorStore : Kết nối DB & tạo Vector Index (nếu chưa có).
 //    ├─ ingestTextFile     : Nguồn 1 - File .txt cục bộ.
@@ -16,6 +19,9 @@
 // 3. Split         : Cắt văn bản thành các đoạn nhỏ (chunks).
 // 4. Embed & Store : Chuyển chunk thành vector, lưu DB theo batch song song.
 // -> Bước 1 viết riêng cho từng nguồn; Bước 2-4 dùng chung (ingestDocuments).
+//
+// Kỳ vọng lần chạy đầu: in số tài liệu và chunk đã lưu cho từng nguồn.
+// Lần chạy sau (nội dung không đổi): bỏ qua hết, không embed lại.
 // =======================================================================
 
 require("../../_shared/polyfill");

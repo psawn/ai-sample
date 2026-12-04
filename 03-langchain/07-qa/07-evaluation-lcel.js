@@ -1,6 +1,8 @@
 // =======================================================================
 // QA - BƯỚC 7: ĐÁNH GIÁ RAG BẰNG CHAIN LCEL TỰ VIẾT
 //
+// Mục đích: tự viết giám khảo để đổi được prompt chấm và định dạng kết quả.
+//
 // Giống file 06, nhưng tự viết chain giám khảo thay QAEvalChain:
 // 1. gradePrompt: điền câu hỏi + đáp án + câu trả lời AI.
 // 2. llm: so ý nghĩa, trả JSON.

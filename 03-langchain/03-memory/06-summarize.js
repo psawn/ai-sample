@@ -1,12 +1,17 @@
 // =======================================================================
 // MEMORY - BƯỚC 6: TÓM TẮT LỊCH SỬ (SUMMARY MEMORY)
 //
-// 1. History vượt MAX_MESSAGES -> dùng chính LLM tóm tắt các message cũ.
+// Mục đích: giảm token mà vẫn không quên thông tin quan trọng.
+// 1. History vượt MAX_MESSAGES = 4 -> dùng chính LLM tóm tắt các message cũ.
 // 2. Bản tóm tắt gộp vào SystemMessage, thay cho các message cũ.
 //
 // - Ưu: vừa giảm token, vừa giữ được thông tin quan trọng (tên, nghề, nơi ở...).
 //   Khắc phục nhược điểm "quên" của window memory (04) và token limit (05).
 // - Nhược: tốn thêm 1 lần gọi LLM mỗi khi tóm tắt. Chi tiết nhỏ có thể bị mất.
+//
+// Luồng chạy main(): nói tên, nghề, nơi ở, sở thích, rồi hỏi
+// "Tên tôi là gì?" và "Tôi sống ở đâu và làm nghề gì?"
+// -> kỳ vọng: trả lời đúng cả 3, dù message cũ đã bị thay bằng bản tóm tắt.
 // =======================================================================
 
 require("../../_shared/polyfill");

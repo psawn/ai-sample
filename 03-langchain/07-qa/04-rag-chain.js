@@ -1,6 +1,8 @@
 // =======================================================================
 // QA - BƯỚC 4: RAG BẰNG CHAIN CÓ SẴN
 //
+// Mục đích: viết lại RAG của bước 03 bằng chain dựng sẵn, ít code hơn.
+//
 // Thay 3 bước làm tay ở file 03 bằng 2 chain có sẵn:
 // 1. createStuffDocumentsChain: nhét tất cả document vào {context} -> gọi LLM.
 // 2. createRetrievalChain: nối retriever + document chain thành 1 pipeline.

@@ -1,6 +1,8 @@
 // =======================================================================
 // CHAINS - BƯỚC 3: SequentialChain (CÁCH MỚI - LCEL)
 //
+// Mục đích: viết lại bước 03a bằng LCEL, giữ được các key cũ khi đi qua từng bước.
+//
 // Nối nhiều chain, mỗi chain có nhiều input/output có tên.
 // Chain sau dùng được output của bất kỳ chain nào trước nó, không chỉ chain liền kề.
 //
@@ -13,6 +15,9 @@
 // vì cả 2 key vẫn còn trong object nhờ .assign().
 //
 // So sánh với cách cũ: 03a-sequential-chain-legacy.js.
+//
+// Luồng chạy main(): giống 03a. Review tiếng Pháp -> English_Review -> summary,
+// language -> followup_message bằng tiếng Pháp. In cả 4 key.
 // =======================================================================
 
 require("../../_shared/polyfill");

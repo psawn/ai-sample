@@ -10,6 +10,8 @@
 // 2. LLM không gọi tool -> Xuất câu trả lời cuối -> Dừng.
 // 3. LLM gọi tool     -> Thực thi tool -> Lưu kết quả vào history -> Lặp lại.
 // 4. Quá MAX_ITERATIONS -> Ngắt vòng lặp, báo lỗi.
+//
+// Luồng chạy main(): cùng câu hỏi như 01, 02 -> 2 lần gọi tool -> kỳ vọng 1000.99.
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENTS - BƯỚC 2: CODE AGENT (LLM VIẾT CODE, TOOL CHẠY CODE) - CÁCH CŨ (ReAct)
 //
+// Mục đích: để LLM viết code và chạy code thay vì tự "nhẩm", cách cũ ReAct.
+//
 // Code Agent: LLM không tự tính kết quả, mà viết code rồi nhờ Tool chạy.
 // Hợp với việc LLM dễ làm sai khi "nhẩm": sort, đếm, tính toán nhiều bước.
 //

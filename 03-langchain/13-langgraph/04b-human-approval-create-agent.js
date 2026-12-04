@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 4: HUMAN IN THE LOOP (DUYỆT TAY) - BẢN createAgent
 //
+// Mục đích: làm cùng việc duyệt tay như 04a bằng humanInTheLoopMiddleware.
+//
 // Agent dừng lại chờ người dùng duyệt (y/n) trước mỗi lần gọi tool.
 // Dùng createAgent + humanInTheLoopMiddleware.
 //

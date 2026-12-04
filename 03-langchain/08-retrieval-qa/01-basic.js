@@ -1,12 +1,13 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 1: HỎI ĐÁP TRÊN TÀI LIỆU PDF
 //
-// RAG trên 3 file PDF bài giảng.
+// Mục đích: hỏi đáp trên 3 file PDF bài giảng bằng RAG.
 //
-// Flow:
-// 1. Xây vectorDB: load PDF -> split -> embed.
-// 2. Retriever tìm k chunk liên quan câu hỏi.
-// 3. Document chain ("stuff") nhét các chunk vào prompt -> LLM trả lời.
+// Luồng chạy main():
+//   1. buildVectorDb: load 3 PDF -> split -> embed.
+//   2. Retriever tìm 3 chunk liên quan câu hỏi.
+//   3. Document chain ("stuff") nhét các chunk vào prompt -> LLM trả lời.
+//   Câu hỏi: cách gửi email hỏi hỗ trợ về bài giảng -> kỳ vọng có địa chỉ email của lớp.
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -1,6 +1,8 @@
 // =======================================================================
 // AGENTS - BƯỚC 2: CODE AGENT (LLM VIẾT CODE, TOOL CHẠY CODE) - CÁCH MỚI (TOOL CALLING)
 //
+// Mục đích: làm lại 02a bằng Tool Calling.
+//
 // Code Agent: LLM không tự tính kết quả, mà viết code rồi nhờ Tool chạy.
 // Hợp với việc LLM dễ làm sai khi "nhẩm": sort, đếm, tính toán nhiều bước.
 //

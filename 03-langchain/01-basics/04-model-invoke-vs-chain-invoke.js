@@ -1,8 +1,13 @@
 // =======================================================================
 // LANGCHAIN BASICS - model.invoke() vs chain.invoke()
 //
+// Mục đích: thấy chain gọn hơn gọi model trực tiếp ở chỗ nào.
 // 1. model.invoke(): tự format prompt -> gọi model -> tự lấy .content.
 // 2. chain.invoke(): nối các bước bằng .pipe(), chỉ cần truyền biến của prompt.
+//
+// Luồng chạy main(): cùng prompt "thủ đô của {country} là gì?"
+//   1. demoModelInvoke("Việt Nam") -> nhận AIMessage, phải tự đọc .content.
+//   2. demoChainInvoke("Nhật Bản") -> nhận thẳng string nhờ StringOutputParser.
 // =======================================================================
 
 require("../../_shared/polyfill");

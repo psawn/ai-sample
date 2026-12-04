@@ -1,6 +1,8 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 7: CHATBOT CLI CHỌN ĐƯỢC CHAIN TYPE
 //
+// Mục đích: thử map_reduce, refine trong chatbot hỏi tiếp được.
+//
 // Giống 06-cli-chatbot.js, nhưng chọn được chainType
 // (stuff / map_reduce / refine) thay vì cố định "stuff".
 //

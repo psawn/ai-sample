@@ -1,9 +1,8 @@
 // =======================================================================
 // RETRIEVAL QA - BƯỚC 4: GIỚI HẠN - KHÔNG NHỚ HỘI THOẠI
 //
-// Vấn đề: mỗi lần invoke() là 1 lượt hỏi độc lập.
-// Câu hỏi nối tiếp như "why are those prerequisites needed?" mất ngữ cảnh,
-// vì retriever không biết "those" ám chỉ gì.
+// Mục đích: thấy RAG ở bước 01 không hỏi tiếp được, trước khi thêm chat history.
+// Mỗi lần invoke() là 1 lượt hỏi độc lập.
 //
 // Cách khắc phục: thêm chat history (05-conversational-chat.js).
 // =======================================================================

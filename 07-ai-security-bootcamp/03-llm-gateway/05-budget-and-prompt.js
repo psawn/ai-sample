@@ -16,7 +16,7 @@ require("../../_shared/polyfill");
 //      + Xem ở trang Budgets & Limits. Trang Virtual Keys cũng có, ở mục Provider Budgets của Gemini,
 //        nhưng hạn mức quá nhỏ nên hiện `$0.00 / $0.00`.
 //
-// 2. Luồng file:
+// 2. Luồng chạy main():
 //    - Phần 1: Budget — hết tiền thì chặn hoặc chuyển provider
 //    - Phần 2: Prompt ở gateway — app chỉ gửi câu hỏi
 //

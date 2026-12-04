@@ -1,6 +1,8 @@
 // =======================================================================
 // EMAIL ASSISTANT (TYPESAFE) - BƯỚC 4 (BẢN NHIỀU NODE): SEMANTIC MEMORY
 //
+// Mục đích: bắt agent luôn tìm và lưu memory đúng 1 lần, bằng cách biến memory thành node.
+//
 // Email assistant có semantic memory, tách thành 5 node.
 // Cùng bài toán với 04-typesafe/04a-semantic-memory-agent.js (gọi tắt: "bản 2 node").
 //

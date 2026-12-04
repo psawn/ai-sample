@@ -1,6 +1,7 @@
 // =======================================================================
 // CHAINS - BƯỚC 1: LLMChain (CÁCH MỚI - LCEL)
 //
+// Mục đích: viết lại bước 01a bằng cách mới (LCEL).
 // LCEL (LangChain Expression Language): nối các bước bằng .pipe(),
 // thay cho các class chain cũ (LLMChain, SequentialChain...).
 //

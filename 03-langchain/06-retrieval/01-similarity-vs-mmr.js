@@ -1,12 +1,21 @@
 // =======================================================================
 // RETRIEVAL - BƯỚC 1: SIMILARITY SEARCH vs MMR
 //
+// Mục đích: lấy kết quả vừa liên quan vừa không trùng ý nhau.
+//
 // 1. Similarity search: chỉ chọn kết quả liên quan nhất -> dễ trùng ý nhau.
 // 2. MMR (Maximum Marginal Relevance): vừa liên quan, vừa đa dạng.
 //    - Chọn kết quả liên quan nhất trước.
 //    - Kết quả sau né những cái giống kết quả đã chọn.
 //
 // Đánh đổi: MMR ưu tiên đa dạng, nên đôi khi chọn kết quả lạc đề.
+//
+// Luồng chạy main():
+//   1. demoMmrTradeoff: 3 câu về nấm, hỏi "all-white mushrooms with large fruiting bodies".
+//      similarity -> 2 câu đầu (cùng ý "thân to").
+//      MMR -> câu 2 + câu "Death Cap" (đa dạng hơn nhưng lạc đề).
+//   2. demoMmrOnRealPdf: 3 lecture CS229, hỏi về matlab.
+//      similarity -> 2 kết quả đầu có thể giống nhau. MMR -> khác nhau.
 // =======================================================================
 
 require("../../_shared/polyfill");

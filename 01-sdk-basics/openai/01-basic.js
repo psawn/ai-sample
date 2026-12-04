@@ -1,6 +1,8 @@
 // =======================================================================
 // OPENAI - GỌI CHAT COMPLETION CƠ BẢN
 //
+// Mục đích: gọi OpenAI lần đầu: gửi 1 prompt, nhận lại text.
+//
 // 1. Gửi prompt dạng messages [{ role, content }] lên OpenAI.
 // 2. Nhận câu trả lời ở response.choices[0].message.content.
 // =======================================================================

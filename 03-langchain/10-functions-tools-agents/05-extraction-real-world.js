@@ -1,6 +1,8 @@
 // =======================================================================
 // FUNCTIONS, TOOLS & AGENTS - BƯỚC 5: TAGGING + EXTRACTION TRÊN DỮ LIỆU THẬT
 //
+// Mục đích: áp tagging và extraction lên bài viết dài thật, xử lý cả khi bài vượt context.
+//
 // Áp dụng Tagging + Extraction (file 03, 04) lên 1 bài blog thật,
 // thay vì vài câu ví dụ ngắn.
 //

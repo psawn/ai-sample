@@ -1,6 +1,8 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 8: ESSAY WRITER (VIẾT BÀI LUẬN, TỰ SỬA QUA NHIỀU VÒNG)
 //
+// Mục đích: dựng graph nhiều bước có vòng lặp tự sửa, số vòng do code quyết định.
+//
 // LLM viết dàn ý -> tìm tư liệu -> viết bài -> tự chấm -> sửa bài, lặp nhiều vòng.
 //
 // Luồng cố định, số vòng do code quyết định qua maxRevisions, không để Model tự quyết.
@@ -17,6 +19,9 @@
 // 1. START -> planner -> research_plan -> generate.
 // 2. Sau generate: revisionNumber > maxRevisions -> END, ngược lại -> reflect.
 // 3. reflect -> research_critique -> quay lại generate (bước 2).
+//
+// Luồng chạy main(): đề "what is the difference between langchain and langsmith", maxRevisions 2
+// -> stream in kết quả từng node: plan -> research -> draft 1 -> critique -> research -> draft 2 -> dừng.
 // =======================================================================
 
 require("../../_shared/polyfill");

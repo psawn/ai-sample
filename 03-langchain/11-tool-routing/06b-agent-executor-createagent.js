@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 6B: AGENT CÓ TRÍ NHỚ - BẢN createAgent (API MỚI)
 //
+// Mục đích: viết lại 06a bằng createAgent (API mới).
+//
 // Viết lại 06a-agent-executor.js bằng API mới.
 // createAgent (package "langchain") thay 2 phần của bản cũ:
 // 1. createToolCallingAgent + AgentExecutor -> createAgent.

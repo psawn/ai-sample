@@ -1,6 +1,8 @@
 // =======================================================================
 // TOOL ROUTING - BƯỚC 4: BIẾN REST API (OPENAPI) THÀNH TOOL
 //
+// Mục đích: biến endpoint REST API thành Tool cho LLM chọn.
+//
 // REST API (ở đây là Swagger Petstore) cũng biến được thành Tool cho LLM gọi.
 // Cách làm: mỗi endpoint = 1 Tool, trỏ vào đúng URL của endpoint đó.
 //

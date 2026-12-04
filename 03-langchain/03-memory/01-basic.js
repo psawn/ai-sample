@@ -1,8 +1,9 @@
 // =======================================================================
 // MEMORY - BƯỚC 1: LƯU LỊCH SỬ HỘI THOẠI CƠ BẢN
 //
-// InMemoryChatMessageHistory: lưu các message (Human/AI) trong RAM.
-// File này không gọi AI, chỉ mô phỏng cách thêm và đọc lại lịch sử.
+// Mục đích: làm quen với nơi lưu lịch sử chat trước khi ghép với model.
+// InMemoryChatMessageHistory: lưu các message (Human/AI) trong RAM, tắt chương trình là mất.
+// File này không gọi AI.
 // =======================================================================
 
 require("../../_shared/polyfill");

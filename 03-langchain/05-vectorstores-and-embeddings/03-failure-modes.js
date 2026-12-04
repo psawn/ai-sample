@@ -1,6 +1,8 @@
 // =======================================================================
 // VECTORSTORE - BƯỚC 3: CÁC TRƯỜNG HỢP SIMILARITY SEARCH THẤT BẠI
 //
+// Mục đích: thấy 2 trường hợp similarity search trả kết quả kém, trước khi học cách sửa.
+//
 // Similarity search không phải lúc nào cũng tốt:
 // 1. Chunk trùng lặp: dữ liệu trùng -> kết quả trùng, phí chỗ trong prompt.
 // 2. Lẫn nguồn tài liệu: hỏi "lecture thứ 3" nhưng nhận cả chunk lecture khác,

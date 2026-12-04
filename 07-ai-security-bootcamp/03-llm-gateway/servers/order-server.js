@@ -1,7 +1,7 @@
 // =======================================================================
 // MCP SERVER: ĐƠN HÀNG (Transport = Streamable HTTP)
 //
-// MCP server tự viết, dùng ở Phần 4 của 06-mcp.js. Có 2 tool:
+// Mục đích: MCP server tự viết cho Phần 4 của 06-mcp.js, để thử tool tự chạy và tool cần duyệt. Có 2 tool:
 //   - lookup_order: xem trạng thái đơn hàng. Chỉ đọc → để Bifrost tự gọi.
 //   - refund_order: hoàn tiền đơn hàng. Có tác động thật → bắt app duyệt trước.
 // Dữ liệu và việc hoàn tiền đều giả lập, lưu trong RAM. Restart server là về như cũ.

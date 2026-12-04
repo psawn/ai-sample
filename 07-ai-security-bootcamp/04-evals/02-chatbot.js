@@ -1,7 +1,7 @@
 // =======================================================================
 // EVAL 2: APP CẦN TEST — CHATBOT HỎI ĐÁP CHÍNH SÁCH ĐỔI TRẢ
 //
-// Mục tiêu: chatbot nhỏ có 2 bản system prompt, để 02-promptfoo-demo.yaml so bản nào tốt hơn.
+// Mục đích: chatbot nhỏ có 2 bản system prompt, để 02-promptfoo-demo.yaml so bản nào tốt hơn.
 // File này không chạy trực tiếp: chạy file YAML, YAML sẽ gọi file này.
 //
 // 1. Luồng khi Promptfoo test:

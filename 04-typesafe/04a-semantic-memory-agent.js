@@ -1,6 +1,8 @@
 // =======================================================================
 // EMAIL ASSISTANT (TYPESAFE) - BƯỚC 4: SEMANTIC MEMORY
 //
+// Mục đích: thêm semantic memory (ghi và tìm lại theo nghĩa) vào agent dùng TypeSafe.
+//
 // Email assistant có semantic memory: nhớ thông tin qua nhiều lượt, tìm lại theo ý nghĩa.
 // Viết lại từ 03-langchain/14-email-assistant/04-semantic-memory-agent.js (gọi tắt: "file gốc").
 //
@@ -10,6 +12,12 @@
 // - File này: vòng lặp tự viết. TypeSafe chọn hành động (kèm xác suất),
 //   Gemini sinh tham số tool và câu trả lời cuối.
 // - Giữ nguyên file gốc: graph, Store, memory tools, namespace, 2 kịch bản demo.
+//
+// Luồng chạy main(): đang bật demoMemoryTools:
+//   1. "Jim is my friend" -> agent chọn manage_memory, ghi memory.
+//   2. "who is jim?"      -> agent chọn search_memory, tìm ra memory lượt 1.
+//   3. In namespace, toàn bộ memory, và memory khớp "jim".
+// demoEmailMemory (email 1 ghi memory, email 2 tìm lại) đang tắt, bỏ comment để thử.
 // =======================================================================
 
 require("../_shared/polyfill");
