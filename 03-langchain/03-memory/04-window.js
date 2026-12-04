@@ -11,6 +11,8 @@
 //
 // Luồng chạy main(): nói tên, nghề, nơi ở, rồi hỏi lại tên và nơi ở
 // -> kỳ vọng: quên tên (đã bị đẩy khỏi cửa sổ), vẫn nhớ "Hà Nội".
+//
+// Cùng kịch bản nhưng lưu history trong Redis: 07-redis-memory.js.
 // =======================================================================
 
 require("../../_shared/polyfill");

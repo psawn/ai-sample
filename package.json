@@ -44,6 +44,7 @@
     "openevals": "^0.2.3",
     "pdf-parse": "^1.1.1",
     "pg": "^8.23.1",
+    "redis": "^5.12.5",
     "youtubei.js": "^18.0.0"
   },
   "devDependencies": {
