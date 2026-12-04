@@ -23,7 +23,7 @@
 //   -> response_agent gọi tool trả lời -> in toàn bộ messages (human, ai, tool).
 //   spamEmail (đang tắt trong main): IGNORE -> dừng, response_agent không chạy.
 //
-// Bước 04-06: thêm memory. Bước 07: thêm guardrails.
+// Bước 04-06: thêm long-term memory (Store). Bước 07: thêm guardrails.
 // =======================================================================
 
 require("../../_shared/polyfill");

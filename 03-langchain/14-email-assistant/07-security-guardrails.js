@@ -13,6 +13,8 @@
 //   START -> security_check --(an toàn)--> triage_router --(respond)--> response_agent
 //                          --(injection)--> END         --(ignore/notify)--> END
 //
+// Ghép với memory (04-06): nội dung lấy từ Store cũng phải coi là dữ liệu, không phải lệnh.
+//
 // Cần OPENAI_API_KEY cho lớp 2 (Moderation API của OpenAI).
 // =======================================================================
 

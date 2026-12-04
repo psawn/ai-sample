@@ -8,7 +8,7 @@
 //
 // So với bước 04:
 // - Bước 04 (semantic): response_agent nhớ THÔNG TIN, LLM tự lưu qua tool.
-// - Bước 05 (episodic): triage_router nhớ TÌNH HUỐNG CŨ + nhãn đúng. Code lưu ví dụ, không phải LLM.
+// - Bước 05 (episodic): triage_router nhớ TÌNH HUỐNG CŨ + nhãn đúng. Code lưu ví dụ khi user sửa nhãn, không phải LLM.
 // - response_agent giữ nguyên 2 memory tool của bước 04.
 //
 // Graph giống bước 04, chỉ triage_router đổi:

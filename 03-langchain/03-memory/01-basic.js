@@ -4,6 +4,9 @@
 // Mục đích: làm quen với nơi lưu lịch sử chat trước khi ghép với model.
 // InMemoryChatMessageHistory: lưu các message (Human/AI) trong RAM, tắt chương trình là mất.
 // File này không gọi AI.
+//
+// Bước 01-06 là short-term memory: chỉ nhớ trong 1 cuộc hội thoại.
+// Long-term memory (nhớ qua nhiều phiên): 07 (Phần 3) và ../14-email-assistant/04-06.
 // =======================================================================
 
 require("../../_shared/polyfill");

@@ -8,9 +8,14 @@
 //     search_memory: tìm memory gần nghĩa nhất (tìm bằng embedding).
 //
 // 2 nơi nhớ trong file:
-// - State (messages): chỉ sống trong 1 lần invoke().
-// - Store: sống qua mọi lần invoke(), chia theo user: email_assistant/<userId>/collection.
+// - State (messages) = short-term: chỉ sống trong 1 lần invoke().
+//   Không có checkpointer nên mỗi email là 1 cuộc hội thoại mới.
+// - Store = long-term: sống qua mọi lần invoke(), chia theo user: email_assistant/<userId>/collection.
 //   InMemoryStore nằm trong RAM, tắt chương trình là mất.
+//
+// So với ../03-memory/07 (profile): đó là 1 object do code ghi, nạp hết vào prompt.
+// Ở đây là collection: nhiều memory nhỏ, LLM tự ghi và tự tìm theo nghĩa khi cần.
+// Memory được ghi ngay trong lúc agent trả lời (hot path).
 //
 // Graph giống bước 03: START -> triage_router --(respond)--> response_agent
 //                                             --(ignore/notify)--> END

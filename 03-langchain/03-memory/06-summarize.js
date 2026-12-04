@@ -8,6 +8,7 @@
 // - Ưu: vừa giảm token, vừa giữ được thông tin quan trọng (tên, nghề, nơi ở...).
 //   Khắc phục nhược điểm "quên" của window memory (04) và token limit (05).
 // - Nhược: tốn thêm 1 lần gọi LLM mỗi khi tóm tắt. Chi tiết nhỏ có thể bị mất.
+//   Bản tóm tắt vẫn chỉ thuộc 1 cuộc hội thoại, phiên mới là mất (nhớ qua phiên: 07 Phần 3).
 //
 // Luồng chạy main(): nói tên, nghề, nơi ở, sở thích, rồi hỏi
 // "Tên tôi là gì?" và "Tôi sống ở đâu và làm nghề gì?"

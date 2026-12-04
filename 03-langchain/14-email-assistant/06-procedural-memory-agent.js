@@ -12,6 +12,10 @@
 //   Vì vậy response_agent được tạo mới mỗi lượt (bước 04, 05 chỉ tạo 1 lần).
 // - Optimizer (lần gọi LLM riêng) đọc lượt chạy vừa rồi + góp ý + 4 chỉ dẫn hiện tại
 //   -> viết lại chỉ dẫn liên quan, giữ nguyên chỉ dẫn khác -> code ghi lại vào Store.
+//   Optimizer chạy sau khi xong lượt, không chạy trong lúc agent trả lời.
+//
+// Lưu ý: góp ý được ghi thẳng vào prompt của mọi lượt sau.
+// App thật cần kiểm tra góp ý trước khi cho Optimizer sửa (tránh memory poisoning).
 //
 // 3 loại memory, chung 1 Store:
 //   Semantic (bước 04)  : thông tin agent tự lưu  -> email_assistant/<userId>/collection
