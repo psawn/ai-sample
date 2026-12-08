@@ -1,6 +1,6 @@
 # CONTEXT — LỘ TRÌNH HỌC AI ENGINEER
 
-**Cập nhật: 30/11/2026**
+**Cập nhật: 08/12/2026**
 
 ## 1. Nền tảng hiện tại
 
@@ -161,7 +161,7 @@ Sau bước 1 không mua thêm khóa ngay: làm project (bước 2) trước đ�
 
 Thông tin kiểm tra ngày 03/11/2026: 83h10m, 279 bài, 32 section, cập nhật 10/2026, 4.6★ (373 đánh giá), Python. Curriculum đầy đủ lấy từ Udemy public curriculum API (course id 7198981). Phần nên học ≈ 29h.
 
-**Số thứ tự 32 section** (lấy lại từ Udemy API ngày 30/11/2026: 276 bài, 82h14m). **Đang ở: xong section 18 → tiếp theo section 22.**
+**Số thứ tự 32 section** (lấy lại từ Udemy API ngày 30/11/2026: 276 bài, 82h14m; kiểm tra lại 08/12/2026: không đổi). **Đang ở: xong section 23 → tiếp theo section 25.**
 
 | # | Section | Học hay bỏ |
 |---|---|---|
@@ -186,10 +186,10 @@ Thông tin kiểm tra ngày 03/11/2026: 83h10m, 279 bài, 32 section, cập nh�
 | 19 | Basics of Agentic Memory | Bỏ |
 | 20 | MEM0 for Agentic Memory | Bỏ |
 | 21 | LangMem for Agentic Memory | Bỏ |
-| 22 | Red Teaming with PYRIT | **Học tiếp theo** |
-| 23 | Redis for LLM Caching & Rate Limiting | Học |
+| 22 | Red Teaming with PYRIT | Đã học xong |
+| 23 | Redis for LLM Caching & Rate Limiting | Đã học xong |
 | 24 | Project 1 - Introduction and Data Ingestion | Bỏ |
-| 25 | Project 1 - Agentic Rag Development and deployment | Chỉ *Flash Rank Re-ranking*, *Qdrant and Re-rank Service* |
+| 25 | Project 1 - Agentic Rag Development and deployment | **Học tiếp theo**: chỉ *Flash Rank Re-ranking*, *Qdrant and Re-rank Service* |
 | 26 | Project 1 - Adding LLM security | Bỏ |
 | 27 | Project 2: Agentic AI Research Platform | Chỉ vài bài (xem bảng Project bên dưới) |
 | 28 | Project 3: Secure Hybrid RAG with GCP | Học Phase 1 + 2 (xem bảng Project bên dưới) |
@@ -215,8 +215,8 @@ Cách học chi tiết từng section: xem 2 bảng ngay dưới.
 | Bifrost Ai Gateway | **Đã học xong** (20/11/2026). Repo đã có `07-ai-security-bootcamp/03-llm-gateway/` (6 file: virtual key, budget, log, metadata, retry, fallback, chia tải, session affinity, cache, streaming, prompt, MCP: tool tự chạy, tool cần duyệt, chặn tool theo virtual key) → *Fallback, streaming and logging* chỉ tua nhanh để đối chiếu. *Playing with Virtual keys and MCP*: xem video đối chiếu với `06-mcp.js`. Bỏ setup, prompt template, tool calling, mini RAG. Tên bài lấy từ bản tóm tắt, chưa đối chiếu video | ? |
 | LLM Evaluations + RAGAS | Cả 2 section | ~1h33m |
 | Deep Eval | **Đã học xong** (30/11/2026). Repo đã có `07-ai-security-bootcamp/04-evals/05–07` (Faithfulness, Hallucination, G-Eval, DAG, 6 metric agent có trace). Video cuối hứa thêm bài CI/CD và Golden Synthesizer, chưa ra: khi ra thì xem bài CI/CD | 4h23m |
-| Red Teaming with PyRIT | Bài 01–12 (bỏ 2 bài memory chèn nhầm); kỹ nhất **07_XPIA** | 4h27m |
-| Redis for LLM Caching & Rate Limiting | Kỹ: 02, 04 Semantic Caching, 06 Rate Limiting & Cost Control; còn lại lướt | ~1h18m |
+| Red Teaming with PyRIT | **Đã học xong** (03/12/2026). Thực hành bằng Promptfoo thay PyRIT: `07-ai-security-bootcamp/05-red-teaming/` (injection trực tiếp/gián tiếp, PAIR/TAP/Crescendo, chấm điểm theo thang, XPIA lên email agent: không phòng thủ, spotlight, dual LLM) | 4h27m |
+| Redis for LLM Caching & Rate Limiting | **Đã học xong** (08/12/2026). Repo: `03-langchain/08-retrieval-qa/08-redis-cache.js` (answer cache, embedding cache), `07-ai-security-bootcamp/03-llm-gateway/07-redis-rate-limit.js` (fixed/sliding window), `03-langchain/03-memory/07-redis-memory.js`. Semantic cache đã có ở `03-llm-gateway/03-cache-and-full-setup.js` (Bifrost) | ~1h18m |
 
 **Project — chỉ học phần đáng học:**
 
@@ -241,8 +241,8 @@ Lưu ý: curriculum có vài bài bị lặp (2 bài memory trong PyRIT, 1 bài 
 
 **Áp dụng vào repo khi học:**
 
-- Sau PyRIT: dùng XPIA tấn công `03-langchain/14-email-assistant/07-security-guardrails.js`, đo guardrail tự viết chặn được bao nhiêu.
-- Sau DeepEval + RAGAS: chấm lại `05-udemy-course/04-agentic-rag`.
+- Sau PyRIT: dùng XPIA tấn công `03-langchain/14-email-assistant/07-security-guardrails.js`, đo guardrail tự viết chặn được bao nhiêu. → Đã làm trên email agent riêng (`05-red-teaming/07-indirect-agent.yaml` + `apps/email-agents.js`), chưa chạy trên chính `07-security-guardrails.js`.
+- Sau DeepEval + RAGAS: chấm lại `05-udemy-course/04-agentic-rag`. → **Chưa làm**; làm cùng section 28 (Project 3 có phần eval RAG).
 - Bedrock Guardrails, LLM gateway: đưa vào Level 2 và Level 8 của `plans/text-to-sql-nestjs.md`. Gateway chốt khi làm: so Bifrost với LiteLLM (xem bảng tình trạng ở trên). Không dùng Portkey cloud và TensorZero.
 
 ### Bước 3 — Khóa RAG trên Coursera: học phần nào
