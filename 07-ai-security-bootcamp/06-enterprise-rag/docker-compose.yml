@@ -1,0 +1,28 @@
+# Hạ tầng local cho Enterprise RAG: Qdrant (vector DB) và docling-serve (đọc PDF, DOCX, PPTX, HTML).
+# Các bước chuẩn bị khác (model embedding, dữ liệu): xem README.md cùng thư mục.
+#
+# Chạy từ thư mục gốc repo, cần Docker Desktop đang chạy:
+#   docker compose -f 07-ai-security-bootcamp/06-enterprise-rag/docker-compose.yml up -d
+# Tắt (dữ liệu Qdrant vẫn còn trong volume):
+#   docker compose -f 07-ai-security-bootcamp/06-enterprise-rag/docker-compose.yml down
+
+name: enterprise-rag
+
+services:
+  qdrant:
+    image: qdrant/qdrant:latest # production nên pin version cụ thể
+    ports:
+      # Chỉ máy mình gọi được. Qdrant local không đặt API key,
+      # mở ra mạng LAN thì ai cũng đọc, xóa được dữ liệu.
+      - "127.0.0.1:6333:6333" # REST API, dashboard: http://localhost:6333/dashboard
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  docling:
+    # Bản chỉ dùng CPU (máy không có GPU), khoảng 4.4 GB
+    image: quay.io/docling-project/docling-serve-cpu:latest
+    ports:
+      - "127.0.0.1:5001:5001" # tài liệu API: http://localhost:5001/docs
+
+volumes:
+  qdrant-data:

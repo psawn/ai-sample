@@ -6,5 +6,8 @@
 /.venv-nemo
 /.deepeval
 
+# Dữ liệu của project Enterprise RAG: copy từ zip của khóa, nặng, không commit
+/07-ai-security-bootcamp/06-enterprise-rag/data/
+
 # Promptfoo tự sinh khi chạy `redteam run` (ghi đè mỗi lần chạy)
 07-ai-security-bootcamp/05-red-teaming/redteam.yaml
