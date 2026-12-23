@@ -1,0 +1,2 @@
+# Giữ LF: file .sh có CRLF thì bash báo lỗi.
+* text=auto eol=lf
