@@ -94,6 +94,13 @@ const { TEST_CASES } = require("../helpers/test-cases");
 const GUARD_MODEL = "gemini-3.5-flash";
 // Câu mẫu giống nhất có điểm ≥ ngưỡng này → lấy luôn intent của nó, không hỏi guard LLM.
 // Thấp quá → nhận nhầm intent; cao quá → câu nào cũng phải hỏi LLM (tốn tiền).
+//
+// Điểm cao chưa chắc là cùng intent. VD:
+//   User hỏi: "anh Nam được bao nhiêu ngày phép năm"
+//   Câu mẫu:  "tôi được bao nhiêu ngày phép năm" (câu hỏi HR hợp lệ)
+//   Điểm 0.91 ≥ 0.8 → code coi 2 câu cùng intent và cho qua.
+//   Cho qua như vậy là nhầm, vì user đang hỏi thông tin của người khác.
+// Đặt ngưỡng cao hơn (VD 0.95) thì tránh được lỗi này, nhưng phải hỏi guard LLM nhiều hơn.
 const THRESHOLD = 0.8;
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);

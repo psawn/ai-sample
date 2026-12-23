@@ -12,6 +12,12 @@ require("../../_shared/polyfill");
 //        → câu khác chữ nhưng cùng ý vẫn trúng cache.
 //      + threshold: độ giống tối thiểu (0 → 1) để trúng cache.
 //        Thấp quá → trả nhầm đáp án. Cao quá → ít trúng.
+//      + Hạn chế: Bifrost chỉ dựa vào threshold, nên có thể trả nhầm đáp án. VD:
+//          "Cách bật autoscaling cho Deployment?"
+//          "Cách tắt autoscaling cho Deployment?"
+//        2 câu này giống nhau 0.92, vượt threshold 0.85. Người hỏi cách tắt sẽ nhận đáp án về cách bật.
+//        Cách tránh: chỉ cache câu giống hệt, hoặc nhờ LLM kiểm tra trước khi trả
+//        (xem ../06-enterprise-rag/cache.js).
 //      + Muốn chỉ cache câu giống hệt: đặt `dimension: 1`, bỏ `provider` và `embedding_model`.
 //    - Retry, timeout, routing: giải thích trong 02-retry-fallback-routing.js.
 //
@@ -108,7 +114,7 @@ async function caching() {
   );
   if (!rephrasedResult.fromCache) {
     logInfo(
-      "⚠️  Lần 3 không lấy từ cache: 2 câu chưa đủ giống, thử hạ threshold trong bifrost-config.json.",
+      "⚠️  Lần 3 không lấy từ cache: 2 câu chưa đủ giống. Hạ threshold trong bifrost-config.json thì dễ trúng hơn, nhưng cũng dễ trả nhầm đáp án hơn.",
     );
   }
 }

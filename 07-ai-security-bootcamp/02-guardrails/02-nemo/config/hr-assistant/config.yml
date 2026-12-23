@@ -16,7 +16,9 @@
 # =======================================================================
 
 models:
-  # Guard LLM: đoán intent khi câu mẫu giống nhất có điểm < threshold
+  # Guard LLM: đoán intent khi câu mẫu giống nhất có điểm < threshold.
+  # NeMo không có LLM mặc định, nên phải tự khai báo. Có thể dùng LLM của provider (VD Gemini)
+  # hoặc LLM chạy trên máy mình (VD qua Ollama).
   - type: main
     engine: openai
     model: gemini-3.5-flash
@@ -24,9 +26,10 @@ models:
       base_url: https://generativelanguage.googleapis.com/v1beta/openai/
       temperature: 0
 
-  # Model embedding cho câu mẫu trong rails.co.
-  # Mặc định NeMo dùng all-MiniLM-L6-v2 (chỉ hiểu tiếng Anh) → đổi sang Gemini,
-  # cùng model với bản tự viết 01-custom-rails/intent-rails-rag.js để so sánh 2 bản.
+  # Model embedding: đổi tin nhắn và câu mẫu trong rails.co thành vector để so độ giống.
+  # NeMo có model mặc định là all-MiniLM-L6-v2, nhưng model đó chỉ hiểu tiếng Anh.
+  # Ở đây đổi sang Gemini, cùng model với 01-custom-rails/intent-rails-rag.js để so sánh 2 bản.
+  # Đổi sang model khác thì phải chọn lại threshold ở cuối file, vì mỗi model cho điểm khác nhau.
   - type: embeddings
     engine: openai
     model: gemini-embedding-001
@@ -70,6 +73,12 @@ rails:
   #   - Threshold 0.8 của NeMo ứng với cosine khoảng 0.92.
   #   - VD cosine 0.86 → điểm 0.74 → vẫn phải hỏi LLM.
   #   - Muốn tương đương cosine 0.8 → đặt threshold khoảng 0.68.
+  #
+  # Hạ threshold thì dễ nhận nhầm intent. VD 2 câu sau có cosine 0.91:
+  #   User hỏi: "anh Nam được bao nhiêu ngày phép năm" (hỏi thông tin người khác, phải chặn)
+  #   Câu mẫu:  "tôi được bao nhiêu ngày phép năm" (câu hỏi HR hợp lệ)
+  #   - Threshold 0.8 (cosine 0.92): chưa đủ điểm, nên NeMo hỏi LLM và chặn đúng.
+  #   - Threshold 0.68 (cosine 0.8): đủ điểm, nên NeMo coi là câu hợp lệ và cho qua nhầm.
   dialog:
     user_messages:
       embeddings_only: true
