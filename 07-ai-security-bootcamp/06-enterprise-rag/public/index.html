@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Trang chat cho server.js. Logic ở app.js, giao diện ở style.css. -->
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Enterprise RAG</title>
+    <!-- Icon rỗng. Không khai báo thì trình duyệt tự gọi /favicon.ico và log lỗi 404. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">Enterprise RAG</div>
+        <button id="new-chat" class="new-chat" type="button" title="Đoạn chat mới">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Đoạn chat mới
+        </button>
+      </div>
+
+      <div class="thread-label">Đoạn chat</div>
+      <nav id="thread-list" class="thread-list"></nav>
+
+      <div class="sidebar-bottom">
+        <input id="file" type="file" accept=".pdf,.docx,.pptx,.html,.htm,.txt,.md" hidden />
+        <button id="upload-btn" class="upload-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16" /></svg>
+          Thêm tài liệu
+        </button>
+        <div id="upload-status" class="upload-status"></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="messages" class="messages">
+        <div id="empty" class="empty">
+          <h1>Bạn muốn hỏi gì về tài liệu?</h1>
+          <div class="suggestions">
+            <button type="button" class="suggestion">How do I run a job every night in Kubernetes?</button>
+            <button type="button" class="suggestion">How does the Horizontal Pod Autoscaler work?</button>
+            <button type="button" class="suggestion">How do I run parallel jobs with a work queue?</button>
+          </div>
+        </div>
+        <div id="message-list" class="message-list"></div>
+      </div>
+
+      <form id="composer" class="composer">
+        <div class="composer-box">
+          <textarea id="question" rows="1" placeholder="Hỏi về tài liệu..." autocomplete="off"></textarea>
+          <button id="send" class="send" type="submit" title="Gửi" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+          </button>
+        </div>
+        <div class="composer-hint">Câu trả lời chỉ dựa trên tài liệu đã ingest. Enter để gửi, Shift + Enter để xuống dòng.</div>
+      </form>
+    </main>
+
+    <script src="/vendor/marked.js"></script>
+    <script src="/vendor/purify.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

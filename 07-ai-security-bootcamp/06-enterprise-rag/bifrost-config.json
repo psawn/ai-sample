@@ -1,0 +1,133 @@
+{
+  "$schema": "https://www.getbifrost.ai/schema",
+  "setup_token": "env.BIFROST_SETUP_TOKEN",
+  "client": {
+    "enforce_auth_on_inference": true
+  },
+  "config_store": {
+    "enabled": true,
+    "type": "sqlite",
+    "config": { "path": "/app/data/config.db" }
+  },
+  "providers": {
+    "gemini": {
+      "keys": [
+        {
+          "name": "gemini-key",
+          "value": "env.GEMINI_API_KEY",
+          "models": ["*"],
+          "weight": 1.0
+        }
+      ],
+      "network_config": {
+        "default_request_timeout_in_seconds": 30,
+        "max_retries": 1,
+        "retry_backoff_initial": 500,
+        "retry_backoff_max": 2000
+      }
+    },
+    "groq": {
+      "keys": [
+        {
+          "name": "groq-key",
+          "value": "env.GROQ_API_KEY",
+          "models": ["*"],
+          "weight": 1.0
+        }
+      ],
+      "network_config": {
+        "default_request_timeout_in_seconds": 20,
+        "max_retries": 1,
+        "retry_backoff_initial": 500,
+        "retry_backoff_max": 2000
+      }
+    },
+    "cloudflare": {
+      "keys": [
+        {
+          "name": "cloudflare-key",
+          "value": "env.CLOUDFLARE_API_TOKEN",
+          "models": ["*"],
+          "weight": 1.0,
+          "cloudflare_key_config": {
+            "account_id": "env.CLOUDFLARE_ACCOUNT_ID"
+          }
+        }
+      ],
+      "network_config": {
+        "default_request_timeout_in_seconds": 60,
+        "max_retries": 1,
+        "retry_backoff_initial": 500,
+        "retry_backoff_max": 2000
+      }
+    }
+  },
+  "governance": {
+    "virtual_keys": [
+      {
+        "id": "vk-enterprise-rag",
+        "name": "enterprise-rag",
+        "value": "env.BIFROST_VIRTUAL_KEY",
+        "is_active": true,
+        "provider_configs": [
+          {
+            "provider": "groq",
+            "allowed_models": ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
+            "key_ids": ["*"],
+            "weight": 1
+          },
+          {
+            "provider": "gemini",
+            "allowed_models": ["gemini-3.5-flash"],
+            "key_ids": ["*"],
+            "weight": 0
+          },
+          {
+            "provider": "cloudflare",
+            "allowed_models": [
+              "@cf/openai/gpt-oss-20b",
+              "@cf/openai/gpt-oss-120b",
+              "@cf/zai-org/glm-4.7-flash",
+              "@cf/mistralai/mistral-small-3.1-24b-instruct"
+            ],
+            "key_ids": ["*"],
+            "weight": 0
+          }
+        ]
+      }
+    ],
+    "routing_rules": [
+      {
+        "id": "rule-gpt-oss-20b",
+        "name": "groq-gemini-cloudflare-20b",
+        "description": "Dùng cho guardrail và planner. Gọi Groq trước. Groq lỗi thì gọi Gemini. Gemini cũng lỗi thì gọi Cloudflare.",
+        "enabled": true,
+        "cel_expression": "provider == \"groq\" && model == \"openai/gpt-oss-20b\"",
+        "targets": [{ "weight": 1 }],
+        "fallbacks": [
+          "gemini/gemini-3.5-flash",
+          "cloudflare/@cf/openai/gpt-oss-20b"
+        ],
+        "scope": "global",
+        "scope_id": null,
+        "priority": 0
+      },
+      {
+        "id": "rule-gpt-oss-120b",
+        "name": "groq-gemini-cloudflare-120b",
+        "description": "Dùng cho semantic cache và responder. Gọi Groq trước. Groq lỗi thì gọi Gemini. Gemini cũng lỗi thì gọi Cloudflare.",
+        "enabled": true,
+        "cel_expression": "provider == \"groq\" && model == \"openai/gpt-oss-120b\"",
+        "targets": [{ "weight": 1 }],
+        "fallbacks": [
+          "gemini/gemini-3.5-flash",
+          "cloudflare/@cf/openai/gpt-oss-120b",
+          "cloudflare/@cf/zai-org/glm-4.7-flash"
+        ],
+        "scope": "global",
+        "scope_id": null,
+        "priority": 1
+      }
+    ]
+  }
+}

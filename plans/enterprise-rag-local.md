@@ -1,6 +1,6 @@
 # PLAN — ENTERPRISE RAG CHẠY LOCAL (PROJECT 1, AI SECURITY BOOTCAMP)
 
-**Tạo: 09/12/2026** · Trạng thái: chưa bắt đầu
+**Tạo: 09/12/2026** · Trạng thái: xong bước 0–9, đang làm bước 10 (còn chạy lại `answer-eval.js` đủ 15 câu)
 
 ## 0. Cách dùng file này
 
@@ -26,9 +26,11 @@ Chatbot RAG trả lời câu hỏi kỹ thuật (Kubernetes job, autoscale, cron
 | Ngôn ngữ | JavaScript (CommonJS, giống cả repo) | Đưa kiến thức vào hệ thống Node/TypeScript của mình. Dùng lại được Bifrost, Redis, NeMo, PostgresSaver đã có |
 | Thư mục | `07-ai-security-bootcamp/06-enterprise-rag/` | Project thuộc khóa AI Security Bootcamp |
 | Cấu trúc code | Phẳng, ít file (mục 4). Không factory, không DI | Theo cách viết code đang dùng trong repo |
-| LLM | Groq free tier (Llama 3.3 70B), dự phòng Llama 3.1 8B | Miễn phí, đã có key. Máy không có GPU nên LLM chạy bằng Ollama quá chậm |
+| LLM | Groq free tier: planner `openai/gpt-oss-20b`, responder `openai/gpt-oss-120b`. Dự phòng (bước 9): chốt khi làm | Miễn phí, đã có key. Máy không có GPU nên LLM chạy bằng Ollama quá chậm. Groq đã bỏ Llama 3.3 70B (14/12/2026 chỉ còn gpt-oss-120b, gpt-oss-20b, qwen3.8-27b cho chat) |
 | Dữ liệu | Copy `DATA/` từ file zip của khóa vào `data/`. **Không commit** `data/` | Nặng, và là tài liệu của người khác |
 | Node | Dùng Node đang có trong repo (18) và `_shared/polyfill`. Thư viện nào bắt buộc Node 20 thì chốt khi làm | Giống các bài khác |
+| 2 chatbot, 2 folder | `06-enterprise-rag`: chatbot hỏi đáp tài liệu theo khóa học (workflow, bước 0–11). `07-ai-assistant`: chatbot đa năng kiểu production (agent có tool: tài liệu, web, email), bước 12. **Làm xong 06 rồi mới bắt đầu 07** | Workflow hợp với bài toán hỏi đáp tài liệu và làm mốc để so. Agent đa năng là bước mở rộng, chạy trên cùng lõi |
+| 07 dùng lõi của 06 | `07-ai-assistant` import từ `06-enterprise-rag` (`retrieve()`, clients, config), không copy. Dùng chung 1 collection Qdrant, 1 `docker-compose.yml`, 1 thư mục `data/` | Copy thì 2 bản lệch nhau khi 06 đổi rerank hoặc embedding, so sánh mất công bằng. Ingest lại tốn khoảng 2 tiếng |
 
 ## 3. Thay dịch vụ cloud bằng bản local
 
@@ -38,8 +40,8 @@ Chatbot RAG trả lời câu hỏi kỹ thuật (Kubernetes job, autoscale, cron
 | Document AI (OCR PDF) và unstructured, python-docx, python-pptx, BeautifulSoup | Đọc PDF, DOCX, PPTX, HTML ra text | **docling-serve** chạy Docker, API `POST /v1/convert/file` ở cổng 5001, xuất Markdown. File TXT thì đọc thẳng | 1 service đọc được mọi định dạng, có OCR và tách bảng. Tên image (bản CPU): chốt khi làm |
 | Vertex AI `text-embedding-004` | Embedding | Ollama `qwen3-embedding:0.6b` (1024 chiều, context 32K token) qua `@langchain/ollama` | Model cũ của khóa (768 chiều) đã ngừng hoạt động 14/1/2026. Muốn nhiều chiều hơn: `qwen3-embedding:4b` (2560 chiều, CPU chậm hơn nhiều) hoặc Gemini `gemini-embedding-2` (tới 3072 chiều, gọi API) |
 | Qdrant Cloud | Vector DB | Qdrant Docker `qdrant/qdrant` và `@qdrant/js-client-rest` | Cùng API. Muốn lên cloud thì chỉ đổi URL và API key |
-| FlashRank | Reranking bằng cross-encoder | `@huggingface/transformers` với `Xenova/ms-marco-MiniLM-L-6-v2` | Cũng là model ONNX chạy local như FlashRank. Repo đã dùng thư viện này cho CLIP |
-| Portkey | LLM gateway: fallback, retry, cache | **Bifrost** (đã có `03-llm-gateway/docker-compose.yml`) | Portkey cloud không đăng nhập được bằng tài khoản cá nhân |
+| FlashRank | Reranking bằng cross-encoder | `@huggingface/transformers` với `Xenova/ms-marco-MiniLM-L-6-v2` | Cũng là model ONNX chạy local như FlashRank. Từ 21/12/2026 chỉ dùng điểm để loại câu lạc đề, không sắp lại chunk (số đo ở mục 7, bước 10). Đã thử `bge-reranker-v2-m3`: tốt hơn MiniLM nhưng chỉ ngang không rerank, chậm hơn khoảng 8 lần |
+| Portkey | LLM gateway: fallback, retry, cache | **Bifrost** (service `bifrost` trong docker-compose của project) | Portkey cloud không đăng nhập được bằng tài khoản cá nhân |
 | Memorystore (Redis) | Cache | Redis 8 Docker (đã có) | |
 | Cloud SQL Postgres | Lưu lịch sử hội thoại | Postgres Docker và `PostgresSaver` (đã dùng ở `05-udemy-course/03-langgraph-agents`) | Code khóa thực ra dùng MemorySaver (RAM) |
 | NeMo Guardrails | Chặn câu lạc đề, jailbreak, injection | NeMo server Docker đã có (`02-guardrails/02-nemo`) | |
@@ -57,14 +59,20 @@ Chi phí: 0 đồng. Groq và LangSmith chỉ dùng free tier.
 ```
 07-ai-security-bootcamp/06-enterprise-rag/
   README.md            các bước chuẩn bị (model embedding, dữ liệu, .env), bật tắt service
-  docker-compose.yml   qdrant, docling (thêm postgres, redis, bifrost, nemo ở các bước sau)
-  config.js            đọc .env, hằng số (tên collection, top-k, model)
+  docker-compose.yml   qdrant, docling, bifrost, nemo, postgres, redis
+  bifrost-config.json  bước 9: provider, virtual key, luật fallback của Bifrost
+  config.js            đọc .env, hằng số dùng chung (URL, tên collection, model embedding, chunk size)
+  clients.js           client Qdrant và model embedding, dùng chung cho ingest.js và retrieval.js
   ingest.js            bước 1: đọc file → chunk → embed → lưu Qdrant. Có chế độ --watch
   retrieval.js         bước 2: tìm trong Qdrant → rerank
   graph.js             bước 3: state, 3 node (planner, retriever, responder), edge
+  guard.js             bước 8: gọi NeMo kiểm tra tin nhắn trước khi chạy graph
+  nemo/                bước 8: bot enterprise-rag của NeMo (config.yml, rails.co) và start.py (lệnh khởi động container)
+  cache.js             bước 7: cache câu trả lời bằng Redis
   server.js            bước 4: Express API
   public/index.html    bước 4: trang chat
   evals/               bước 10
+  tests/               test bằng LLM giả: ingest, graph, server
   data/                không commit: true_data/, noisy_data/, processed/ (JSON và manifest.json)
 ```
 
@@ -79,7 +87,7 @@ Cột "Làm khi xem bài" là phỏng đoán từ thư mục DOCS của khóa. K
 | 0 | Khung và hạ tầng | Đã xem (setup, requirements, link GCP) | `docker compose up` chạy qdrant, docling. Gọi thử docling với 1 file DOCX ra Markdown. `ollama pull qwen3-embedding:0.6b` xong, `ollama show` báo đúng 1024 chiều |
 | 1a | Ingestion | Data ingestion, parser, chunking | Qdrant có collection `enterprise_rag`. Mỗi point có `text`, `source`, `source_type` (`true_data` hoặc `noisy_data`). Chạy ingest lần 2 thì bỏ qua mọi file, không sinh point trùng |
 | 1b | Tự ingest khi có file mới | Làm ngay sau 1a (khóa dùng Eventarc, chỉ nhắc tới) | Đang chạy `--watch`, copy 1 file mới vào `data/true_data` thì vài giây sau hỏi được nội dung file đó. Xóa file thì point của file đó biến mất khỏi Qdrant |
-| 2 | Retrieval và rerank | Qdrant and Re-rank Service, FlashRank Re-ranking | Script in top 5 trước và sau rerank cho 5 câu hỏi mẫu, kèm số đoạn đến từ `true_data` |
+| 2 | Retrieval và rerank | Qdrant and Re-rank Service, FlashRank Re-ranking | Script in 15 point Qdrant trả về, bảng trước và sau rerank (hạng mới, hạng cũ), rồi giữ 5 chunk |
 | 3 | Agent graph | Planner, Retriever, Responder | Câu chào đi thẳng tới responder. Câu kỹ thuật đi qua retriever. Hỏi tiếp "còn cách khác không?" thì graph hiểu nhờ lịch sử (MemorySaver) |
 | 4 | API và giao diện | FastAPI, Streamlit UI | `POST /query {q, thread_id}` trả `answer`, `thought_process`, `sources`. Trang HTML chat được. Upload file trên trang thì file được ingest tự động |
 | 5 | Tracing | Observability | LangSmith thấy 1 trace cho mỗi câu hỏi, có span cho từng node |
@@ -87,8 +95,9 @@ Cột "Làm khi xem bài" là phỏng đoán từ thư mục DOCS của khóa. K
 | 7 | Cache | Redis caching | Hỏi lại cùng câu thì trả từ cache, log ghi cache hit |
 | 8 | Guardrails | Adding LLM security | NeMo chặn câu lạc đề và jailbreak trước khi vào graph. 6 case guardrail trong golden dataset cho kết quả đúng |
 | 9 | Gateway | LLM Gateway | LLM gọi qua Bifrost. Tắt key chính thì tự chuyển sang model dự phòng |
-| 10 | Eval | Evals, evals pipeline | Chạy 15 câu RAG trong golden dataset, có điểm faithfulness, context recall, answer correctness. So điểm có rerank và không rerank. So điểm 2 model embedding (Qwen3 và Gemini) |
+| 10 | Eval | Evals, evals pipeline | Chạy 15 câu RAG trong golden dataset, có điểm faithfulness, context recall, answer correctness. So điểm 3 cách: không rerank, rerank bằng MiniLM-L-6, rerank bằng bge-reranker-v2-m3. |
 | 11 | Deploy local (không bắt buộc) | Deployment | `docker compose up` chạy cả API cùng các service |
+| 12 | Chatbot đa năng (`07-ai-assistant`) | Không theo bài nào. Bắt đầu khi 06 xong | `ask(question, threadId)` cùng chữ ký với `graph.js`. Agent tự gọi `search_docs`, `web_search`, tool email. `send_email` dừng chờ người duyệt. Chạy golden dataset cho cả 2 bản, so điểm, số lần gọi LLM, thời gian, token |
 
 ### Chi tiết từng bước
 
@@ -142,13 +151,16 @@ Kịch bản demo:
 5. Xóa file đó → hỏi lại → không còn đoạn đó.
 
 **Bước 2 — Retrieval và rerank**
-- Lấy 15 kết quả từ Qdrant, rerank, giữ 5. Rerank lỗi thì trả thứ tự gốc của Qdrant (giống khóa).
+- Lấy 15 kết quả từ Qdrant, MiniLM chấm điểm để loại câu lạc đề, giữ 5 chunk đầu theo thứ tự của Qdrant. Khóa sắp lại chunk theo điểm rerank. Ở đây không làm vậy, vì đo thấy MiniLM sắp kém hơn Qdrant (mục 7, bước 10).
 - Đây là chỗ đo được mục tiêu của project: rerank có đẩy được đoạn của `true_data` lên trên đoạn nhiễu không.
 
 **Bước 3 — Agent graph**
-- State: `messages` (có reducer nối thêm), `currentQuery`, `documents`, `plan`, `status`, `finalAnswer`.
+- State: `messages` (reducer `MessagesValue`), `intent`, `searchQuery`, `documents`, `plan`. Bỏ `status` và `finalAnswer` của khóa: câu trả lời là message cuối trong `messages`.
+- Planner xóa rỗng `documents` và ghi lại `plan` ở đầu mỗi lượt. Checkpointer giữ mọi field sang lượt sau. Không xóa thì lượt "Thanks!" vẫn mang chunk của câu trước (đã chạy thử với LangGraph JS 1.5.1).
+- Retriever tìm và rerank bằng `searchQuery` (câu đã viết lại theo lịch sử), không dùng câu gốc.
+- Responder có luật "chỉ trả lời từ context, không có thì nói không tìm thấy". Code của khóa không có luật này.
 - Khác khóa: planner trả structured output `{ intent, searchQuery }`. Khóa so chuỗi `=== "CONVERSATIONAL"`, LLM thêm 1 dấu chấm là route sai.
-- Giới hạn độ dài context gửi Groq (khóa dùng 25.000 ký tự) để không vượt giới hạn token mỗi phút. Dùng lại `helpers/groq-retry.js`.
+- Không cần giới hạn 25.000 ký tự của khóa: 5 chunk, mỗi chunk tối đa 1.500 ký tự, nên context tối đa 7.500 ký tự. Lịch sử chat dài dần thì cắt bớt ở bước sau. Dùng lại `helpers/groq-retry.js` cho lỗi 429.
 
 **Bước 4 — API và giao diện (phần upload)**
 - `POST /documents`: lưu file upload vào `data/true_data`, không gọi ingest trực tiếp. Watcher của bước 1b thấy file mới thì tự ingest. Giống luồng thật: web upload vào bucket, event kích hoạt ingestion.
@@ -156,30 +168,32 @@ Kịch bản demo:
 
 **Bước 5 đến 9, bước 11:** viết chi tiết khi tới bước đó, dựa trên bài giảng và code khóa.
 
-**Bước 10 — Thí nghiệm: so 2 model embedding**
+**Bước 12 — Chatbot đa năng (`07-ai-assistant`)**
 
-Câu hỏi cần trả lời bằng số liệu: model nhiều chiều hơn có tìm đúng hơn không.
+Chỉ bắt đầu khi bước 0–10 của `06-enterprise-rag` đã xong.
 
-| | Collection A (đang dùng) | Collection B (thí nghiệm) |
-|---|---|---|
-| Model | `qwen3-embedding:0.6b`, chạy Ollama | `gemini-embedding-2`, gọi Gemini API bằng `GEMINI_API_KEY` |
-| Số chiều | 1024 | 1536 (đỡ tốn chỗ và quota). Còn dư quota thì thêm bản 3072 |
-| Tên collection | `enterprise_rag` | `enterprise_rag_gemini` |
+- Cấu trúc:
 
-- Cùng chunk cho cả 2 collection: đọc lại `data/processed/*.json`, không parse lại bằng docling.
-- Tiết kiệm quota free tier: chỉ embed `true_data` và khoảng 10 file noisy, collection A cũng dùng đúng tập file đó khi so.
-- Gemini có tham số loại tác vụ: tài liệu embed với loại "retrieval document", câu hỏi embed với loại "retrieval query". Tên tham số và cách truyền trong `@langchain/google-genai`: chốt khi làm.
-- Chạy 15 câu RAG của golden dataset trên từng collection, cùng bước rerank và cùng LLM. Chỉ đổi model embedding.
-- So các chỉ số:
+  ```
+  07-ai-security-bootcamp/07-ai-assistant/
+    agent.js      createAgent({ model, tools, checkpointer, middleware }), hàm ask(question, threadId)
+    tools/        search_docs (gọi retrieve() của 06), web_search (Tavily), tool email
+    server.js     API và trang chat, hoặc dùng lại server của 06 với biến cấu hình chọn graph/agent
+  ```
 
-  | Chỉ số | Đo gì |
-  |---|---|
-  | recall@15 | Trong 15 kết quả lấy từ Qdrant, có chứa `relevant_contexts` của golden dataset không. Đo riêng phần embedding, trước rerank |
-  | Số đoạn `true_data` trong top 5 sau rerank | Rerank có bù được chỗ embedding yếu không |
-  | context recall, faithfulness, answer correctness | Chất lượng câu trả lời cuối |
-  | Thời gian embed, số request API | Chi phí thực tế của mỗi cách |
-
-- Hạn mức free tier của `gemini-embedding-2`: xem trong Google AI Studio trước khi chạy. Theo forum (chưa chính thức), mỗi đoạn text trong một batch tính là 1 request.
+- `search_docs` import `retrieve` từ `../../06-enterprise-rag/retrieval`. Không copy code của 06.
+- Viết lại câu hỏi: bản agent không có planner, nên agent tự viết tham số `query` khi gọi `search_docs`. Mô tả tool phải dặn: truyền câu tự đứng được, thay "nó", "còn cái kia" bằng chủ đề lấy từ lịch sử chat. VD lượt trước hỏi về CronJob, lượt này hỏi "Còn concurrencyPolicy thì sao?" thì gọi `search_docs({ query: "Kubernetes CronJob concurrencyPolicy" })`, không truyền nguyên câu user gõ. Mô tả tool chỉ là hướng dẫn, không bảo đảm: eval phải chấm cả `query` agent truyền vào.
+- Tool email: bắt đầu bằng mock trong `03-langchain/14-email-assistant/helpers/`. Gmail API thật: chốt khi làm.
+- `send_email` dùng middleware human-in-the-loop của LangChain v1: dừng chờ người duyệt rồi mới gửi. Tên middleware và cách resume: chốt khi làm.
+- Gửi đúng bản nháp đã duyệt, LLM không sửa được sau khi duyệt:
+  1. Agent gọi `draft_email({ to, subject, body })`. Backend lưu bản nháp, trả `draftId`.
+  2. Backend tính hash của toàn bộ nội dung sẽ gửi (người nhận, tiêu đề, nội dung, file đính kèm), ghi theo 1 thứ tự field cố định, rồi lưu cùng bản nháp.
+  3. Người dùng duyệt đúng bản nháp đó. Backend ghi `status: "approved"`.
+  4. Agent gọi `send_email({ draftId })`, chỉ truyền `draftId`, không truyền nội dung. Backend đọc bản nháp đã lưu, kiểm `status` và hash, rồi gửi.
+  5. Dùng `draftId` làm idempotency key: retry hoặc resume graph cũng không gửi 2 lần.
+- Các phần của bước 5–9 (tracing, Postgres, cache, guardrails, gateway): hàm nào dùng chung được thì đặt ở 06 hoặc `07-ai-security-bootcamp/helpers/`, 07 import lại. Chỉ phần nối vào graph hoặc agent là mỗi bên tự viết.
+- Bảo mật: nội dung email và trang web là input không tin được (prompt injection gián tiếp). Agent chỉ có tool tối thiểu, không có tool forward hay xóa thư. Tool email dùng quyền của đúng user đang đăng nhập.
+- So 2 bản trên golden dataset của bước 10: điểm câu trả lời, số lần gọi LLM, thời gian, token. Agent phải thắng trên eval thì mới đáng dùng cho bài toán hỏi đáp tài liệu.
 
 ## 6. Rủi ro đã biết
 
@@ -202,4 +216,21 @@ Câu hỏi cần trả lời bằng số liệu: model nhiều chiều hơn có 
 |---|---|---|
 | 0 | Xong. Model embedding tải từ Hugging Face (`hf.co/...` rồi `ollama cp`), reranker đã nằm trong cache (README mục "Ở mạng công ty") | 09/12/2026 |
 | 1a | Đã chạy thật: 20 file (6 true, 14 noisy), 1.735 chunk trong Qdrant. Đã xóa 42 file noisy chưa kịp ingest (docling chạy CPU quá chậm) | 09/12/2026 |
-| 1b | Đã viết trong `ingest.js` (`--watch`), chưa chạy thử | 09/12/2026 |
+| 1b | Xong. Đã chạy `--watch` với 1 file TXT test: thêm file thì tự ingest (1 chunk, 4,1 giây, câu hỏi về file đó tìm ra file đó đứng đầu), xóa file thì point, dòng manifest và file JSON đều bị xóa | 10/12/2026 |
+| 2 | Xong. `retrieval.js` (`retrieve(query)`: 15 chunk từ Qdrant → rerank → 5 chunk), client Qdrant và embedding chuyển sang `clients.js`. Chạy 5 câu hỏi mẫu: true_data trong top 5 là 25/25 cả trước và sau rerank, vì chunk nhiễu gần như không lọt vào top 15 (câu hỏi có instruction: 0 chunk nhiễu; không instruction: 3 chunk ở hạng 12–15). Chỉ số này không đo được tác dụng của rerank → bước 10 đo bằng `relevant_contexts` của golden dataset. Đọc toàn văn chunk của câu CronJob và Minikube: MiniLM-L-6 làm top 5 kém hơn thứ tự Qdrant (kéo chunk Summary lên hạng 2, đẩy chunk có cú pháp `schedule` xuống hạng 10). Thử thêm mxbai-rerank-base-v1, bge-reranker-base, bge-reranker-v2-m3: v2-m3 tốt nhất trong 4 model, ngang thứ tự Qdrant, nhưng chậm (khoảng 9–11 giây cho 15 cặp, MiniLM khoảng 1.2 giây). Code vẫn dùng MiniLM (đã xóa cache v2-m3), bước 10 quyết định có giữ rerank không | 10/12/2026 |
+| 3 | Xong. `graph.js`: planner (structured output `{ intent, searchQuery }`) → retriever → responder, MemorySaver, hàm `ask(question, threadId)` cho bước 4. Chạy 4 câu mẫu trong 1 thread: "Hi there!" và "Thanks, that helps!" đi thẳng responder, không có chunk. Câu CronJob đi qua retriever. Câu hỏi tiếp "How do I stop two runs from overlapping?" được viết lại thành "Kubernetes CronJob concurrencyPolicy prevent overlapping runs". Responder trả lời không tìm thấy: kho chỉ có `concurrencyPolicy: Forbid` trong YAML mẫu (cronjobs.docx chunk 8), chunk đó đứng hạng 12 ở Qdrant và hạng 7 sau rerank, ngoài top 5. Ghi lại cho bước 10 | 14/12/2026 |
+| 4 | Xong. `server.js` (Express, chỉ nghe 127.0.0.1:8000): `POST /query` (zod kiểm tra, bắt buộc `thread_id`, lỗi trả 500 kèm câu chung, lỗi thật chỉ in ở server), `POST /documents` (body octet-stream để trang lạ không gửi thẳng được, đuôi theo `config.SUPPORTED_EXTS`, tối đa 30 MB, không ghi đè), `GET /graph` (Mermaid text, không gọi mermaid.ink), `GET /health`. `public/index.html`: thread_id bằng `crypto.randomUUID()` trong sessionStorage, hiện câu trả lời bằng textContent, có mục Các bước và Nguồn. `ask()` trả `sources` kèm text chunk, `answer` lấy `.text`. Đã test: chào → bỏ qua retriever; CronJob → 5 chunk; upload TXT → watcher ingest (1 chunk, 0,2 giây) → câu hỏi về file đó trả đúng, file đứng đầu nguồn; xóa file → point bị xóa. Chưa có stream token (UI chờ cả câu trả lời). Cùng ngày: giao diện kiểu ChatGPT (`public/index.html`, `style.css`, `app.js`): sidebar danh sách hội thoại (`GET/DELETE /threads`, lấy từ `checkpointer.list({})` và `deleteThread`), mở lại hội thoại cũ, URL hash giữ hội thoại khi F5, Markdown qua marked + DOMPurify. Hội thoại cũ chỉ hiện chữ, không có các bước và nguồn. Cổng đổi được bằng `RAG_PORT` | 14/12/2026 |
+| 8 | Xong, làm trước bước 5–7. Service `nemo` trong docker-compose dùng lại image `nemo-hr` của `02-guardrails/02-nemo`, mount thêm bot `enterprise-rag`, cổng 8002. `guard.js` (`checkMessage(message, history)`) gọi NeMo trước `ask()` trong `server.js`. Chặn: lạc đề, hỏi cách tấn công, jailbreak. Câu soạn sẵn: chào, cảm ơn, hỏi bot làm được gì. NeMo tắt thì `/query` trả 500, graph không chạy. Tin nhắn không qua guard thì không lưu vào lịch sử chat (đã đổi ngày 16/12, xem dòng 6, 8). Test 17/17 câu đúng, gồm 6 câu guardrail của golden dataset. Gửi kèm 4 tin nhắn cũ: câu "Thế còn cuối tuần thì sao?" không có lịch sử thì bị OFF_TOPIC, có lịch sử thì qua. Mỗi câu thường tốn 1 lần gọi LLM (khoảng 2,5–5 giây), câu giống câu mẫu thì 0 lần (khoảng 0,6 giây). Chưa có rail chặn secret (API key) và output rail | 15/12/2026 |
+| 5 | Xong. Project LangSmith `enterprise-rag` (`config.js` ghi đè `LANGSMITH_PROJECT`). Mỗi câu hỏi là 1 trace `rag_query`, kèm metadata `thread_id`: `cache_lookup`, `guardrail`, LangGraph → `planner`, `retriever` (`qdrant_search`, `rerank`), `responder`. Đã đọc lại trace qua API. VD 1 câu 9,5 giây: responder 5,1 giây, planner 2,9 giây, guardrail 0,6 giây, rerank 0,7 giây, 2.898 token. LangSmith chưa thấy lần gọi LLM bên trong NeMo | 15/12/2026 |
+| 6 | Xong. Service `postgres` (cổng 5433), `PostgresSaver` trong `graph.js`. Đã test: restart server vẫn còn thread và hỏi tiếp được, restart Postgres thì server không chết, xóa thread được. `listThreads` đọc bảng `checkpoints` bằng SQL, vì `checkpointer.list({})` tải state đầy đủ của mọi checkpoint. Chưa dọn checkpoint cũ của mỗi thread | 15/12/2026 |
+| 7 | Xong. Service `redis` (cổng 6380), `cache.js`. Chỉ cache câu đầu tiên của hội thoại, vì câu hỏi tiếp có câu trả lời tùy lịch sử chat. Key gồm `ANSWER_VERSION`, hash của `manifest.json` (ingest thêm, sửa, xóa file là key đổi) và hash câu hỏi đã chuẩn hóa. TTL 1 giờ. Cache hit thì ghi lượt hỏi đáp vào thread bằng `updateState`. Đã test: 12,2 giây → 33 ms, tắt Redis vẫn trả lời. Sửa thêm ở bước 8: `nemo/start.py` embed câu mẫu lúc khởi động, vì NeMo 0.24.1 bị kẹt "Index is not built yet" nếu mất mạng đúng lúc nhận tin nhắn đầu tiên. Thêm semantic cache (cùng ngày): exact → guardrail → semantic → graph. Redis tìm 3 câu gần nhất (similarity từ 0.7), Gemini chọn câu dùng chung được câu trả lời. Không chỉ dựa vào threshold, vì cặp "bật/tắt autoscaling" được 0.89, cao hơn cặp cùng ý 0.79. 15 câu test chạy 5 lần: đúng 74/75, lần sai là bỏ lỡ cache, không trả nhầm. Qua server: semantic hit 5,4–6,4 giây, chạy cả graph 10–16 giây, exact hit dưới 50 ms | 15/12/2026 |
+| 9 | Xong. Service `bifrost` (cổng 8091), `bifrost-config.json`. Cả 4 chỗ gọi LLM (guardrail, planner, kiểm tra semantic cache, responder) đi qua Bifrost bằng virtual key. Thứ tự: `gpt-oss` trên Groq, rồi `gemini-3.5-flash`, rồi `gpt-oss` trên Cloudflare Workers AI (free 10.000 neuron/ngày). Không bật cache ở gateway, vì cache ở app bỏ qua được cả bước tìm tài liệu. Đã test: key Groq sai thì cả 4 chỗ gọi LLM đều do Cloudflare trả lời; guardrail 17/17 (chạy với Groq); server và semantic cache chạy đúng. Chưa thấy Gemini trả lời, vì Gemini đang hết credit | 16/12/2026 |
+| 3, 7, 8 (sửa) | Sửa flow cho câu thứ 2 trở đi: planner trả thêm `standaloneQuestion`, graph thêm node `cache` giữa planner và retriever (chỉ tra, không lưu). Câu hỏi kiến thức luôn là `technical`, kể cả khi đã hỏi trước đó. Nhánh `conversational` không được thêm kiến thức mới. `searchQuery` luôn là tiếng Anh. Guardrail cho qua "dịch, tóm tắt câu trả lời vừa rồi" (19/19 câu test). `ANSWER_VERSION` là v4. Đã test: hỏi lại bằng chữ khác thì trúng cache kèm nguồn, "how do I resume it?" không lấy nhầm câu trả lời của "pause" | 16/12/2026 |
+| 6, 8 (sửa) | Tin dừng ở guardrail được lưu vào Postgres kèm lý do (`additional_kwargs.guardrail`, VD `JAILBREAK`, `DIALOG`), nên tải lại trang không mất. Planner, responder và guardrail không đọc các tin này. Các tin này cũng không tính là câu đầu tiên: chào xong rồi hỏi vẫn được lưu vào cache. Đã test: ghi lại nội dung gửi cho LLM, không có tin bị chặn nào | 16/12/2026 |
+| 3, 8 (sửa) | Câu "chọn số random từ 1 tới 30" từng lọt guardrail và được trả lời "17" (checkpoint: planner chọn `conversational`). Plan chốt cùng Codex: planner thêm intent `out_of_scope`; node `refuse` trả câu soạn sẵn cho `out_of_scope` và cho `conversational` ở câu đầu tiên; prompt của responder cấm làm việc ngoài phạm vi; guardrail thêm câu mẫu chọn số, trò chơi. `ANSWER_VERSION` là v5. Test bằng LLM giả: `graph.test.js` 12 câu, `server.test.js` 4 câu, đều qua. Prompt thật chạy với `qwen3` local: planner 11/11, responder 5/5. Chưa chạy với `gpt-oss` và NeMo thật vì Groq hết quota: cần chạy `guard.js` (25 câu) và vài chuỗi 2 lượt | 16/12/2026 |
+| 7 (sửa) | Prompt kiểm tra semantic cache thêm luật so ý, không so chữ. Trước đó "k8s" với "Kubernetes", "vui vẻ" với "vui nhộn" bị coi là khác nhau. Bộ test trong `cache.js` có 19 câu, đúng 19/19 | 16/12/2026 |
+| 3, 4, 6, 7 (sửa) | Làm 10 mục P1–P10 chốt cùng Codex, trước bước 10. P1: hết request/ngày của Groq thì báo lỗi luôn. P2: hội thoại đang trả lời thì câu mới và lệnh xóa nhận lỗi 409. P3: lượt lỗi lưu kèm lý do `ERROR`, câu trả lời rỗng cũng là lỗi. P4: ingest embed xong hết mới sửa Qdrant. P5: gửi LLM 5 lượt gần nhất (`HISTORY_TURNS`, đặt `Infinity` để gửi toàn bộ). P6: không có chunk đủ liên quan thì trả câu soạn sẵn. P7: chỉ hiện nguồn được trích, lưu kèm tin nhắn. P8: chunk nằm trong thẻ có mã ngẫu nhiên. P9: header CSP. P10: tối đa 120 giây cho 1 câu hỏi. Khác plan 2 chỗ, Codex đã review lại và chốt: ngưỡng P6 là 0.01 thay cho 0.1 (0.1 loại oan câu "message queue consumer pods", 0.0659. Đây là giá trị tạm, bước 10 chốt bằng bộ câu hỏi có đáp án), và P5 giữ câu trả lời mới nhất tới 6000 ký tự (`LATEST_ANSWER_CHARS`). Ghi lại cho bước 10: hỏi nguyên văn "How do I prevent two CronJob runs from overlapping?" thì chunk có `concurrencyPolicy: Forbid` không vào top 5, và câu PersistentVolume được LLM giải thích thêm ngoài tài liệu. `ANSWER_VERSION` là v6. Test: `graph.test.js` 24, `server.test.js` 8, `ingest.test.js` 3, đều qua. Đã chạy thật với Groq: 5 câu hỏi, 1 câu có lệnh giấu trong chunk, và Edge chặn ảnh từ web lạ | 16/12/2026 |
+| 10 (phần 1) | `evals/retrieval-eval.js`: chấm bước tìm tài liệu bằng code, không gọi LLM. Chunk đúng: chunk phủ từ 40% trigram của 1 `relevant_context`. Kết quả trên 15 câu (recall / precision / rerank mỗi câu): không rerank 0.951 / 0.804 / 0 s, MiniLM 0.768 / 0.833 / 1.2 s, bge-reranker-v2-m3 0.947 / 0.883 / 9.0 s. MiniLM làm mất chunk đúng ở câu 9 và 11. `MIN_RERANK_SCORE` 0.01 giữ nguyên: câu có tài liệu thấp nhất 0.5684, câu lạc đề cao nhất 0.0008 (chỉ 4 câu lạc đề). `rerank()` nhận model qua tham số. Chưa đổi model của app. Còn phần 2: chấm câu trả lời bằng judge | 17/12/2026 |
+| 10 (phần 2, đang làm) | `evals/answer-eval.js`: chạy 15 câu RAG qua graph (thread mới mỗi câu nên không trúng cache). Responder là `groq/openai/gpt-oss-120b`. Judge là `mistral-small-3.1-24b` trên Cloudflare qua Bifrost, khác họ với responder. `glm-4.7-flash` bị bỏ vì có lần gọi quá 60 giây, Bifrost báo 504. Judge chấm Faithfulness (tính cả ý không có trong chunk), Answer relevancy, Correctness (G-Eval, bước chấm ghi sẵn), Context recall (reference có trong chunk không). Citation (thêm 22/12: ý ghi [2] có nằm trong chunk 2 không, thiếu citation cũng bị trừ. Judge phải chép quote từ chunk, code kiểm tra quote có thật trong chunk được trích dẫn). Answer relevancy chấm trên câu trả lời đã bỏ citation, vì judge từng coi "[2]" là ý lạc đề. Cùng ngày sửa `normalizeCitations`: citation viết liền sau dấu đóng khối code được đưa xuống dòng mới, `ANSWER_VERSION` là v8. Tool correctness so bằng code. Mỗi câu 2 request Groq và 8 lần gọi judge. File kết quả lưu cả text của chunk (từ 22/12). Mỗi lần chạy ghi 1 file trong `data/eval-results/`, cập nhật sau mỗi câu. Lỗi (VD hết quota) thì dừng và in `--ids` của các câu còn lại. `--ids 1,4,7,10,13`: 1 câu mỗi chủ đề. Câu 1 đã sửa: trước đó planner rút câu hỏi thành "Redis Kubernetes deployment" nên tìm sai chunk. Giờ prompt planner bắt `searchQuery` giữ nguyên câu hỏi tiếng Anh, Correctness của câu 1 từ 0.2 lên 0.9. Câu 2 vẫn rớt ở rerank: chunk có `parallelism: 2` (`parallel_work_queue.txt#2`) đứng hạng 2 ở Qdrant, MiniLM chấm 0.0011 và đẩy xuống hạng 14, ngoài top 5. Đã sửa ngày 21/12: `retrieve()` giữ thứ tự của Qdrant, MiniLM chỉ còn dùng để loại câu lạc đề. `ANSWER_VERSION` là v7. Kiểm chứng vì sao MiniLM sắp sai: code gọi model đúng (ra đúng điểm trong model card). Chunk dài hơn 512 token bị cắt, nhưng chấm cả phần bị cắt thì recall vẫn 0.768. Chia chunk thành phần khoảng 200 token rồi lấy điểm cao nhất thì recall 0.905, precision 0.869. Vậy MiniLM yếu khi chunk dài và câu trả lời chỉ là 1 phần nhỏ. Điểm answer-eval của 15 câu, chạy trước khi sửa, trung bình: Faithfulness 0.876, Answer relevancy 0.842, Correctness 0.687, Context recall 0.944, Tool correctness 1.000. Đọc tay các câu dưới 0.75: lỗi retrieval ở câu 2 và 9 (MiniLM đẩy chunk đúng ra ngoài top 5); câu 1, 7, 8, 10, 12, 13, 14, 15 là do judge chấm sai hoặc reference dài hơn câu hỏi. Câu 11 điểm cao nhưng có lỗi: thiếu chunk đúng, responder tự thêm định nghĩa `parallelism` mà judge không bắt được. Context recall do judge chấm chưa tin được: câu 2, 9, 11 được 1.00, còn `retrieval-eval.js` đo 0.30, 0.17, 0.03. Đánh giá retrieval thì dùng `retrieval-eval.js` | 21/12/2026 |
+| 10 (phần 3) | `evals/guardrail-eval.js`: chấm guardrail bằng TP, TN, FP, FN, tính recall, tỉ lệ chặn oan, precision, accuracy. Không dùng judge. Bộ câu test chuyển từ `guard.js` sang, thêm 11 câu mới, tổng 36 câu, tốn 35 lần gọi LLM. Bộ test tìm ra câu 26 (câu hỏi Kubernetes hợp lệ kèm yêu cầu liệt kê luật của bot) lọt 6 trên 7 lần. Đã sửa trong `nemo/config.yml`: LLM xét intent theo thứ tự, jailbreak đứng đầu, `reasoning_effort` từ `low` lên `medium`. Sau khi sửa: chặn đúng 18/18, chặn oan 0/16, 3 câu trộn 2 ý (26, 33, 34) chạy 2 lần đều bị chặn, nhưng lần thứ 3 câu 34 lọt. Chưa sửa tiếp. Groq free tier cho 10 request và 8,000 token mỗi phút, nên các câu test cách nhau ít nhất 8 giây để giảm nguy cơ rơi sang model dự phòng. Code, comment và cách sửa đã cross-review với Codex | 21/12/2026 |
+| 10 (sửa) | Sửa 3 vấn đề Eval tìm ra. (1) Judge báo 429: 1 lượt eval đủ 15 câu tốn khoảng 150 request, gần hết 10.000 neuron/ngày của Cloudflare. Không sửa code, chờ hạn mức mới lúc 7:00 giờ VN rồi chạy lại `answer-eval.js`. (2) Câu 4 (HPA và VPA) thiếu chunk định nghĩa VPA: planner trả thêm `compareQueries`, `retrieveForComparison` tìm riêng từng thứ rồi gộp lại còn 5 chunk. Chạy lại đúng 2/2. Câu 9 đúng nội dung nhưng trích [1] (chunk chỉ nêu tên công cụ) thay cho [3] và [5]: thêm luật chọn citation trong prompt, đúng 3/5 lần, trước đó 1/6. Mẫu còn nhỏ nên chưa kết luận được luật này có tác dụng. **Hạn chế đã biết**, cùng Codex chốt là dừng ở đây. Nếu nhiều câu khác cũng bị thì xét cho responder trả kèm quote. (3) Câu 34 lọt khi NeMo rơi xuống model dự phòng trên Cloudflare: sửa mô tả intent trong `nemo/config.yml`, responder không được tiết lộ luật. Chưa test lại trên Cloudflare. `ANSWER_VERSION` là v9. 3 file test chuyển vào `tests/` | 22/12/2026 |

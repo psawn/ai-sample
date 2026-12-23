@@ -1,17 +1,18 @@
 // =======================================================================
-// AI SECURITY BOOTCAMP - GỌI LẠI KHI GROQ BÁO 429
+// GỌI LẠI KHI GROQ BÁO 429
 //
-// Dùng chung cho các bài eval có judge chạy trên Groq.
+// Dùng chung cho các file gọi LLM trên Groq.
 //
 // Các file đang sử dụng:
 //   - ../04-evals/05-deepeval-chatbot.js
 //   - ../04-evals/06-deepeval-dag-geval.js
 //   - ../04-evals/07-deepeval-agent.js
 //   - ../05-red-teaming/apps/techshop-bot.js (bot bị tấn công, không phải judge)
+//   - ../06-enterprise-rag/graph.js, cache.js (chatbot RAG, không phải judge)
 //
 // Groq giới hạn 2 kiểu, cả 2 đều báo lỗi 429:
-//   - Quá token/phút  → chờ một lúc rồi gọi lại là được.
-//   - Hết token/ngày  → gọi lại cũng lỗi, phải đợi hôm sau.
+//   - Quá token/phút              → chờ một lúc rồi gọi lại là được.
+//   - Hết token hoặc request/ngày → gọi lại sau 20 giây vẫn lỗi, nên báo lỗi luôn.
 // =======================================================================
 
 const { logInfo } = require("./log");
@@ -19,12 +20,12 @@ const { logInfo } = require("./log");
 const MAX_CALLS = 3;
 const WAIT_MS = 20_000;
 
-/** Hết token/ngày: message của Groq có chữ "tokens per day". */
+/** Hết giới hạn trong ngày: message của Groq có chữ "tokens per day" hoặc "requests per day". */
 function isDailyLimit(error) {
-  return String(error?.message).includes("tokens per day");
+  return /(tokens|requests) per day/.test(String(error?.message));
 }
 
-/** Quá token/phút: lỗi 429 nhưng không phải hết token/ngày. */
+/** Quá token/phút: lỗi 429 nhưng không phải hết giới hạn trong ngày. */
 function isPerMinuteLimit(error) {
   // Xem mã lỗi `status` trước. Lỗi do DeepEval bọc lại có thể mất `status` → xem thêm chữ trong message.
   const is429 = error?.status === 429 || String(error?.message).includes("429");
@@ -33,7 +34,7 @@ function isPerMinuteLimit(error) {
 
 /**
  * Gọi `fn`. Quá token/phút → chờ 20 giây rồi gọi lại, tối đa 3 lần gọi (tức 2 lần thử lại).
- * Lỗi khác, hoặc hết token/ngày → ném lỗi luôn.
+ * Lỗi khác, hoặc hết giới hạn trong ngày → ném lỗi luôn.
  */
 async function withRetry(fn) {
   for (let call = 1; ; call++) {

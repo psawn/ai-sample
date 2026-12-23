@@ -4,39 +4,31 @@
 // Từ cần biết:
 // - chunk: 1 đoạn cắt ra từ tài liệu, tối đa 1500 ký tự.
 //   Lúc hỏi đáp chỉ đưa vài chunk liên quan cho LLM, không đưa cả tài liệu.
-// - embed: chuyển 1 chunk thành vector 1024 số bằng model qwen3-embedding:0.6b (chạy trên Ollama).
-//   Chunk cùng chủ đề thì vector gần nhau.
+// - embed: chuyển 1 chunk thành vector 1024 số. Chunk cùng chủ đề thì vector gần nhau.
 // - collection: giống 1 bảng trong database. File này dùng collection "enterprise_rag".
-// - point: 1 bản ghi trong collection, gồm id, vector và payload (dữ liệu kèm theo).
-//   Mỗi chunk là 1 point. Payload gồm:
+// - point: 1 bản ghi trong collection, gồm id, vector và payload (dữ liệu kèm theo). Mỗi chunk là 1 point.
+//   Payload gồm:
 //     text         nội dung chunk
-//     source       đường dẫn file gốc, tính từ thư mục data/. VD "true_data/cronjobs.docx"
+//     source       file gốc, VD "true_data/cronjobs.docx"
 //     source_type  "true_data" (đúng chủ đề) hoặc "noisy_data" (nhiễu)
-//     chunk_index  chunk thứ mấy trong file
+//     chunk_index  chunk thứ mấy trong file, đếm từ 0
 // - upsert: id chưa có thì thêm point mới, id đã có thì ghi đè.
 // - docling: service chạy trong Docker, chuyển PDF, DOCX, PPTX, HTML sang Markdown.
 // - manifest (data/processed/manifest.json): "database" dạng JSON, ghi hash của từng file đã ingest.
-//   Dùng để biết file đã ingest chưa, đã bị sửa chưa.
-//   VD: { "true_data/cronjobs.docx": { hash: "9f2c...", chunks: 31, ingested_at: "2026-12-10T10:00:00.000Z" } }
-//   hash: mã tính từ nội dung file, sửa 1 chữ trong file thì hash đổi.
+//   Hash tính từ nội dung file, nên so hash là biết file đã ingest chưa, đã bị sửa chưa.
+//   Hash rỗng nghĩa là lần ingest trước dừng giữa chừng, nên lần chạy sau phải ingest lại file đó.
 //
-// Luồng xử lý 1 file (ingestFile):
-//   1. Tính hash. Hash trùng với manifest (file chưa sửa) → bỏ qua.
-//   2. toMarkdown: chuyển file sang Markdown.
-//   3. splitter.splitText: cắt Markdown thành các chunk.
-//   4. deletePoints: xóa point cũ của file.
-//   5. Embed các chunk, upsert vào Qdrant.
-//   6. Ghi hash mới vào manifest.
-//
-// Luồng của cả chương trình (main):
+// Luồng xử lý:
 //   1. ensureCollection: tạo collection nếu chưa có.
 //   2. syncAll: ingest file mới và file đã sửa, xóa point của file đã bị xóa.
-//   3. Có --watch thì gọi watchFolders: thư mục có thay đổi là xử lý ngay.
+//   3. watchFolders (chỉ khi có --watch): thư mục có thay đổi thì tự xử lý.
+// Mỗi file đi qua ingestFile: chuyển sang Markdown, cắt thành chunk, embed, rồi lưu vào Qdrant.
 //
-// Chạy từ gốc repo (cần Qdrant, docling, Ollama đang chạy, xem README.md):
+// Chạy từ gốc repo (cần Qdrant, docling, Ollama đang chạy):
 //   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js           đồng bộ 1 lần rồi thoát
 //   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --watch   đồng bộ rồi theo dõi thư mục
-//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --wipe    xóa collection, ingest lại từ đầu
+//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --wipe    xóa collection, ingest lại từ đầu.
+//     Dùng --wipe khi đổi model embedding hoặc cách chia chunk.
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -45,45 +37,26 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const { OllamaEmbeddings } = require("@langchain/ollama");
 const { RecursiveCharacterTextSplitter } = require("@langchain/textsplitters");
-const { QdrantClient } = require("@qdrant/js-client-rest");
 const chokidar = require("chokidar");
 
+const { qdrant, embeddings } = require("./clients");
 const config = require("./config");
 
-const SUPPORTED_EXTS = [
-  ".pdf",
-  ".docx",
-  ".pptx",
-  ".html",
-  ".htm",
-  ".txt",
-  ".md",
-];
-const EMBED_BATCH = 32; // số chunk gửi Ollama trong 1 request embed
+// Số chunk trong 1 request embed gửi Ollama, và trong 1 request upsert gửi Qdrant.
+const BATCH_SIZE = 32;
 const DOCLING_POLL_MS = 2000;
-// Chờ docling tối đa 60 phút cho 1 file. Chạy bằng CPU, 1 PDF 23,7 MB đã mất gần 30 phút.
+// Docling chạy bằng CPU nên 1 PDF lớn có thể mất gần 30 phút.
 const DOCLING_MAX_WAIT_MS = 60 * 60 * 1000;
 
-// Client 1.14 là bản cuối chạy được trên Node 18, cũ hơn server Qdrant.
-// checkCompatibility: false để client không in cảnh báo lệch version mỗi lần chạy.
-const qdrant = new QdrantClient({
-  url: config.QDRANT_URL,
-  checkCompatibility: false,
-});
-const embeddings = new OllamaEmbeddings({
-  model: config.EMBEDDING_MODEL,
-  baseUrl: config.OLLAMA_URL,
-});
-// Cắt ở heading (##, ###...) trước. Mục nào dài hơn CHUNK_SIZE thì cắt tiếp
-// ở dòng trống, rồi ở cuối dòng, cuối cùng ở giữa 2 từ. Các mục ngắn liền nhau được gộp chung 1 chunk.
-// chunkOverlap: đầu chunk sau lặp lại tối đa 150 ký tự cuối của chunk trước.
+// Ưu tiên cắt ở heading (##, ###...). Mục nào vẫn dài hơn 1500 ký tự thì cắt ở dòng trống, cuối dòng, rồi giữa 2 từ.
+// Các mục ngắn liền nhau được gộp chung 1 chunk.
 const splitter = RecursiveCharacterTextSplitter.fromLanguage("markdown", {
   chunkSize: config.CHUNK_SIZE,
   chunkOverlap: config.CHUNK_OVERLAP,
 });
 
+// VD { "true_data/cronjobs.docx": { hash: "21a1...", chunks: 31, ingested_at: "2026-12-10T10:00:00.000Z" } }
 let manifest = fs.existsSync(config.MANIFEST_PATH)
   ? JSON.parse(fs.readFileSync(config.MANIFEST_PATH, "utf8"))
   : {};
@@ -99,9 +72,9 @@ function toSource(filePath) {
 }
 
 /**
- * VD chunkId("true_data/cronjobs.docx", 3) chạy lần nào cũng ra cùng 1 id.
+ * Tạo id của point từ tên file và vị trí chunk. Cùng file, cùng vị trí thì luôn ra cùng 1 id.
  * Nhờ vậy ingest lại file thì upsert ghi đè point cũ, không tạo point trùng.
- * Qdrant chỉ nhận id là số hoặc UUID, nên hash SHA-256 được xếp theo khuôn UUID 8-4-4-4-12.
+ * Qdrant chỉ nhận id là số hoặc UUID, nên hash được xếp theo khuôn UUID.
  */
 function chunkId(source, index) {
   const h = crypto
@@ -114,18 +87,17 @@ function chunkId(source, index) {
 // ===== 1. CHUYỂN FILE SANG MARKDOWN =====
 
 /**
- * Chuyển 1 file sang Markdown. TXT, MD đọc thẳng; PDF, DOCX, PPTX, HTML gửi docling.
- *
- * Chọn Markdown thay vì text thường vì Markdown giữ cấu trúc tài liệu:
- * - Còn heading (VD "### Introduction") → splitter cắt ở chỗ hết 1 mục, không cắt ngang 2 mục.
- * - Còn hàng, cột của bảng (VD "| Tên | Giá trị |") → LLM biết số nào thuộc cột nào.
+ * Chuyển 1 file sang Markdown. TXT, MD thì đọc thẳng. PDF, DOCX, PPTX, HTML thì gửi docling.
+ * Dùng Markdown vì giữ được cấu trúc tài liệu:
+ * - Còn heading thì splitter cắt được ở chỗ hết 1 mục.
+ * - Còn hàng, cột của bảng thì LLM biết số nào thuộc cột nào.
  */
 async function toMarkdown(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === ".txt" || ext === ".md") return fs.readFileSync(filePath, "utf8");
 
-  // API bất đồng bộ: gửi file → nhận task_id → cứ 2 giây hỏi trạng thái → xong thì lấy kết quả.
-  // Không dùng API đồng bộ vì API đó chỉ chờ 120 giây. PDF dài hơn thế bị lỗi 504.
+  // Dùng API bất đồng bộ: gửi file để nhận task_id. Hỏi trạng thái mỗi 2 giây tới khi xong, rồi lấy kết quả.
+  // API đồng bộ chỉ chờ 120 giây, nên PDF lớn bị lỗi 504.
   const form = new FormData();
   form.append(
     "files",
@@ -133,7 +105,7 @@ async function toMarkdown(filePath) {
     path.basename(filePath),
   );
   form.append("to_formats", "md");
-  // "fast" đọc bảng nhanh hơn "accurate" nhưng kém chính xác hơn. Máy chỉ có CPU nên chọn "fast".
+  // "fast" đọc bảng kém chính xác hơn "accurate" nhưng nhanh hơn. Máy chỉ có CPU nên chọn "fast".
   form.append("table_mode", "fast");
   form.append("include_images", "false"); // chỉ cần chữ, không lấy ảnh
 
@@ -174,7 +146,7 @@ async function fetchJson(url, options) {
 
 // ===== 2. INGEST VÀ XÓA 1 FILE =====
 
-/** Xóa mọi point của 1 file. VD xóa mọi point có payload source = "true_data/cronjobs.docx". */
+/** Xóa mọi point của 1 file. VD source là "true_data/cronjobs.docx". */
 async function deletePoints(source) {
   await qdrant.delete(config.COLLECTION, {
     wait: true,
@@ -182,7 +154,34 @@ async function deletePoints(source) {
   });
 }
 
-/** Các bước: xem "Luồng xử lý 1 file" ở đầu file. `event` ("sync", "add", "change") chỉ để in log. */
+/**
+ * Xóa các point thừa của 1 file, là point có chunk_index từ chunkCount trở lên.
+ * VD file sửa xong còn 25 chunk thay vì 31. Không xóa thì chunk 25–30 cũ vẫn nằm trong Qdrant.
+ */
+async function deleteExtraPoints(source, chunkCount) {
+  await qdrant.delete(config.COLLECTION, {
+    wait: true,
+    filter: {
+      must: [
+        { key: "source", match: { value: source } },
+        { key: "chunk_index", range: { gte: chunkCount } },
+      ],
+    },
+  });
+}
+
+/**
+ * Ingest 1 file. File đã ingest và chưa bị sửa (hash trùng với manifest) thì bỏ qua.
+ *   1. toMarkdown: chuyển file sang Markdown.
+ *   2. splitter: cắt Markdown thành các chunk.
+ *   3. Embed toàn bộ chunk.
+ *   4. Đặt hash trong manifest thành rỗng.
+ *   5. Upsert vào Qdrant, rồi gọi deleteExtraPoints để xóa point thừa của bản cũ.
+ *   6. Ghi hash mới vào manifest.
+ * Lỗi ở bước 1–3 thì Qdrant chưa đổi gì, chatbot vẫn trả lời bằng bản cũ của file.
+ * Lỗi ở bước 5 thì Qdrant có thể có cả chunk cũ lẫn chunk mới của file, tới khi ingest lại thành công.
+ * `event` ("sync", "add", "change") chỉ để in log.
+ */
 async function ingestFile(filePath, event) {
   const source = toSource(filePath);
   const sourceType = source.split("/")[0]; // "true_data/cronjobs.docx" → "true_data"
@@ -190,7 +189,7 @@ async function ingestFile(filePath, event) {
     .createHash("sha256")
     .update(fs.readFileSync(filePath))
     .digest("hex");
-  if (manifest[source]?.hash === hash) return; // file đã ingest và chưa bị sửa → bỏ qua
+  if (manifest[source]?.hash === hash) return;
 
   const startedAt = Date.now();
   const markdown = await toMarkdown(filePath);
@@ -198,8 +197,7 @@ async function ingestFile(filePath, event) {
     chunk.trim(),
   );
 
-  // Lưu ra data/processed/true_data/cronjobs.docx.json để mở xem Markdown và chunk.
-  // Không bước nào đọc lại file này.
+  // Lưu Markdown và chunk ra data/processed/true_data/cronjobs.docx.json để mở xem. Code không đọc lại file này.
   const processedPath = path.join(config.PROCESSED_DIR, `${source}.json`);
   fs.mkdirSync(path.dirname(processedPath), { recursive: true });
   fs.writeFileSync(
@@ -211,17 +209,24 @@ async function ingestFile(filePath, event) {
     ),
   );
 
-  // Xóa point cũ trước, vì file sửa xong có thể ít chunk hơn.
-  // VD 31 chunk còn 25: upsert chỉ ghi đè chunk 0–24. Không xóa thì chunk 25–30 cũ vẫn còn.
-  await deletePoints(source);
-  for (let start = 0; start < chunks.length; start += EMBED_BATCH) {
-    const batch = chunks.slice(start, start + EMBED_BATCH);
-    const vectors = await embeddings.embedDocuments(batch);
+  // Embed xong hết rồi mới sửa Qdrant. Nếu xóa chunk cũ trước mà Ollama lỗi, chatbot mất luôn tài liệu này.
+  const vectors = [];
+  for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
+    const batch = chunks.slice(start, start + BATCH_SIZE);
+    vectors.push(...(await embeddings.embedDocuments(batch)));
+  }
+
+  // Không đặt hash rỗng thì có thể sót lỗi. VD upsert bản mới bị lỗi, rồi user khôi phục file về bản cũ:
+  // hash của file trùng với hash cũ trong manifest, nên file bị bỏ qua dù Qdrant đang lẫn chunk của 2 bản.
+  manifest[source] = { ...manifest[source], hash: "" };
+  saveManifest();
+
+  for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
     await qdrant.upsert(config.COLLECTION, {
       wait: true,
-      points: batch.map((text, i) => ({
+      points: chunks.slice(start, start + BATCH_SIZE).map((text, i) => ({
         id: chunkId(source, start + i),
-        vector: vectors[i],
+        vector: vectors[start + i],
         payload: {
           text,
           source,
@@ -231,9 +236,8 @@ async function ingestFile(filePath, event) {
       })),
     });
   }
+  await deleteExtraPoints(source, chunks.length);
 
-  // Ghi manifest sau cùng. Lỗi giữa chừng (VD Ollama tắt) thì manifest chưa có hash mới.
-  // Lần chạy sau thấy hash không khớp → ingest lại file này.
   manifest[source] = {
     hash,
     chunks: chunks.length,
@@ -246,7 +250,7 @@ async function ingestFile(filePath, event) {
   );
 }
 
-/** File đã bị xóa khỏi thư mục: xóa point trong Qdrant, dòng trong manifest, file JSON trong data/processed/. */
+/** Xóa dữ liệu của 1 file không còn trong thư mục: point trong Qdrant, dòng trong manifest, file JSON. */
 async function removeFile(source) {
   await deletePoints(source);
   delete manifest[source];
@@ -255,13 +259,11 @@ async function removeFile(source) {
   console.log(`event=unlink file=${source} → đã xóa point khỏi Qdrant`);
 }
 
-/**
- * Bọc ingestFile:
- * - Bỏ qua đuôi không có trong SUPPORTED_EXTS (VD .zip).
- * - 1 file lỗi thì in log rồi làm tiếp, không dừng cả chương trình.
- */
+/** Gọi ingestFile, nhưng bỏ qua file có đuôi không hỗ trợ. File bị lỗi thì in log rồi làm tiếp file sau. */
 async function safeIngest(filePath, event) {
-  if (!SUPPORTED_EXTS.includes(path.extname(filePath).toLowerCase())) return;
+  if (!config.SUPPORTED_EXTS.includes(path.extname(filePath).toLowerCase())) {
+    return;
+  }
   try {
     await ingestFile(filePath, event);
   } catch (error) {
@@ -273,7 +275,10 @@ async function safeIngest(filePath, event) {
 
 // ===== 3. ĐỒNG BỘ THƯ MỤC VỚI MANIFEST =====
 
-/** Chạy lúc khởi động, để bắt cả file được thêm, sửa, xóa khi chương trình đang tắt. */
+/**
+ * Ingest file mới và file đã sửa, xóa point của file không còn trong thư mục.
+ * Chạy lúc khởi động, để bắt các thay đổi xảy ra khi chương trình đang tắt.
+ */
 async function syncAll() {
   const files = config.SOURCE_DIRS.flatMap((dir) =>
     fs
@@ -284,7 +289,6 @@ async function syncAll() {
   console.log(`Đồng bộ ${files.length} file với manifest...`);
   for (const filePath of files) await safeIngest(filePath, "sync");
 
-  // Có trong manifest nhưng không còn trong thư mục → file đã bị xóa
   const current = new Set(files.map(toSource));
   for (const source of Object.keys(manifest)) {
     if (!current.has(source)) await removeFile(source);
@@ -296,25 +300,20 @@ async function syncAll() {
 
 // ===== 4. THEO DÕI THƯ MỤC =====
 
+/** Theo dõi data/true_data và data/noisy_data: thêm hoặc sửa file thì ingest, xóa file thì gọi removeFile. */
 function watchFolders() {
-  // Hàng đợi để xử lý từng file một.
-  // VD copy a.pdf và b.pdf vào cùng lúc: chokidar báo "add" 2 lần liền nhau.
-  // Không có hàng đợi thì 2 file cùng gửi docling. docling chạy bằng CPU nên cả 2 đều chậm.
-  // enqueue nối việc mới vào sau việc trước (queue.then): a.pdf xong mới tới b.pdf.
+  // enqueue nối việc mới vào sau việc trước, nên mỗi lúc chỉ xử lý 1 file.
+  // Không có enqueue thì copy 5 file vào cùng lúc, docling phải chạy cả 5 file và file nào cũng chậm.
   let queue = Promise.resolve();
   const enqueue = (task) => (queue = queue.then(task));
 
   chokidar
     .watch(config.SOURCE_DIRS, {
-      // Mặc định chokidar báo "add" cho cả file đã có sẵn lúc bắt đầu theo dõi.
-      // syncAll vừa xử lý các file đó rồi, nên tắt việc báo này.
+      // Mặc định chokidar báo "add" cho cả file có sẵn. syncAll đã xử lý các file đó, nên tắt đi.
       ignoreInitial: true,
-      // Copy 1 file lớn mất vài giây, trong lúc copy kích thước file tăng dần.
-      // Chờ kích thước đứng yên 2 giây (copy xong) mới báo event.
-      // Không chờ thì docling nhận file mới copy được một nửa.
+      // Chờ kích thước file đứng yên 2 giây mới báo event. Không chờ thì docling nhận file mới copy được một nửa.
       awaitWriteFinish: { stabilityThreshold: 2000, pollInterval: 100 },
     })
-    // "add": có file mới, "change": file bị sửa, "unlink": file bị xóa
     .on("add", (filePath) => enqueue(() => safeIngest(filePath, "add")))
     .on("change", (filePath) => enqueue(() => safeIngest(filePath, "change")))
     .on("unlink", (filePath) =>
@@ -334,10 +333,7 @@ function watchFolders() {
 
 // ===== 5. COLLECTION =====
 
-/**
- * Tạo collection nếu chưa có (upsert vào collection chưa có thì Qdrant báo lỗi).
- * Có `--wipe` thì xóa collection cũ rồi tạo lại.
- */
+/** Tạo collection nếu chưa có, vì upsert vào collection chưa có thì Qdrant báo lỗi. Có --wipe thì xóa rồi tạo lại. */
 async function ensureCollection(wipe) {
   if (wipe && (await qdrant.collectionExists(config.COLLECTION)).exists) {
     await qdrant.deleteCollection(config.COLLECTION);
@@ -345,12 +341,12 @@ async function ensureCollection(wipe) {
   }
   if ((await qdrant.collectionExists(config.COLLECTION)).exists) return;
 
-  // size phải bằng số chiều vector của model embedding (1024). Lệch thì upsert báo lỗi.
-  // Cosine: so 2 vector theo góc giữa chúng. Góc càng nhỏ, 2 chunk càng giống.
+  // size phải bằng số chiều vector của model embedding. Lệch thì upsert báo lỗi.
+  // Cosine: so 2 vector theo góc. Góc càng nhỏ thì câu hỏi và chunk càng gần chủ đề.
   await qdrant.createCollection(config.COLLECTION, {
     vectors: { size: config.EMBEDDING_DIM, distance: "Cosine" },
   });
-  // Index để lọc nhanh. deletePoints lọc theo source, bước đo kết quả sau này lọc theo source_type.
+  // Index giúp lọc nhanh theo source và source_type.
   for (const field of ["source", "source_type"]) {
     await qdrant.createPayloadIndex(config.COLLECTION, {
       field_name: field,
@@ -358,8 +354,8 @@ async function ensureCollection(wipe) {
       wait: true,
     });
   }
-  // Collection mới thì trống, nhưng manifest có thể còn file của lần trước (VD sau --wipe).
-  // Không xóa manifest thì syncAll thấy hash khớp → bỏ qua mọi file → Qdrant trống.
+  // Collection mới thì trống, nhưng manifest có thể còn file của lần trước.
+  // Không xóa manifest thì syncAll tưởng mọi file đã ingest và bỏ qua hết. Khi đó Qdrant vẫn trống.
   manifest = {};
   saveManifest();
   console.log(
@@ -373,7 +369,11 @@ async function main() {
   if (process.argv.includes("--watch")) watchFolders();
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { ensureCollection, ingestFile };
