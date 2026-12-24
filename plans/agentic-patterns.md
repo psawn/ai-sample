@@ -129,7 +129,7 @@ START → planner → executor ─┬─ xong, còn bước ──> executor (b�
 
 Thêm vào `07-ai-security-bootcamp/07-ai-assistant/`:
 
-- **Orchestrator-worker thành 1 tool**: `tools/research.js`, tên `deep_research`. Agent chính chỉ gọi khi câu hỏi cần nhiều nguồn, câu thường vẫn dùng `search_docs`. Worker có `search_docs` và `web_search`.
+- **Orchestrator-worker thành 1 tool**: `tools/research.js`, tên `deep_research`. Trước khi viết mới, xem `06-enterprise-rag/research-graph.js` (bước 14 của [enterprise-rag-local.md](enterprise-rag-local.md)) dùng lại được phần nào. Agent chính chỉ gọi khi câu hỏi cần nhiều nguồn, câu thường vẫn dùng `search_docs`. Worker có `search_docs` và `web_search`.
 - **Plan-and-Execute không ghép nguyên bản**. Dùng `todoListMiddleware` (tool `write_todos`), cách nhẹ hơn để agent lập và theo dõi kế hoạch.
 
 **Bảo mật:** worker chỉ có tool đọc, không có tool email. Trang web có thể chứa prompt injection, nên kết quả worker trả về cũng là dữ liệu không tin được.
