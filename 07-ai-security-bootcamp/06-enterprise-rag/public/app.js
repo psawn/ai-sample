@@ -1,15 +1,19 @@
 // =======================================================================
-// LOGIC TRANG CHAT: sidebar danh sách hội thoại, khung chat, ô nhập, upload tài liệu.
+// LOGIC TRANG CHAT: đăng nhập, sidebar danh sách hội thoại, khung chat, ô nhập, upload tài liệu.
 //
 // Từ cần biết:
 // - thread_id: mã của 1 hội thoại, trang này tự tạo. Server lưu lịch sử chat theo thread_id.
 // - URL hash: phần sau dấu # của URL, VD http://127.0.0.1:8000/#3f9a1c2e-....
 //   Hash chứa thread_id đang mở, nên F5 vẫn mở lại đúng hội thoại. Đoạn chat mới thì gửi câu đầu tiên xong mới có hash.
+// - cookie đăng nhập: server gửi khi đăng nhập đúng. Trình duyệt tự gửi kèm cookie này ở mọi request sau đó.
+//   Code trong file này không đọc được cookie, nên phải gọi GET /me để biết user đã đăng nhập chưa.
 // - marked: đổi câu trả lời từ Markdown (VD **đậm**, `code`) sang HTML.
 // - DOMPurify: xóa phần chạy được script khỏi HTML trước khi gán vào innerHTML.
 //   Tài liệu có thể chứa <img src=x onerror="...">, và LLM có thể chép đoạn đó vào câu trả lời.
 //   Không xóa thì đoạn script trong onerror có thể chạy.
 //   Header CSP của server cũng chặn script này. Vẫn giữ DOMPurify để có 2 lớp bảo vệ.
+//
+// Khi mở trang (start): gọi GET /me. Đã đăng nhập thì hiện khung chat, chưa thì hiện form đăng nhập.
 //
 // Luồng 1 câu hỏi (sendQuestion):
 //   1. Gửi POST /query { q, thread_id }.
@@ -20,6 +24,16 @@
 // =======================================================================
 
 const els = {
+  login: document.getElementById("login"),
+  loginError: document.getElementById("login-error"),
+  username: document.getElementById("username"),
+  password: document.getElementById("password"),
+  passwordAgain: document.getElementById("password-again"),
+  loginSubmit: document.getElementById("login-submit"),
+  loginSwitch: document.getElementById("login-switch"),
+  sidebar: document.getElementById("sidebar"),
+  main: document.getElementById("main"),
+  accountName: document.getElementById("account-name"),
   messages: document.getElementById("messages"),
   messageList: document.getElementById("message-list"),
   empty: document.getElementById("empty"),
@@ -38,6 +52,12 @@ const TRASH_ICON =
 let currentThreadId = null;
 // true khi đang chờ câu trả lời. Lúc đó không gửi câu mới, không đổi hội thoại.
 let busy = false;
+// Tăng 1 mỗi khi khung chat đổi nội dung: mở hội thoại, tạo đoạn chat mới, gửi câu hỏi.
+// openThread dùng số này để bỏ kết quả về trễ. VD bấm hội thoại A rồi bấm B, mà A tải xong sau B:
+// không bỏ kết quả của A thì khung chat hiện A, dù user đang muốn xem B.
+let viewVersion = 0;
+// true khi form đang ở chế độ đăng ký. Đăng ký và đăng nhập dùng chung 1 form.
+let registering = false;
 
 // ===== HÀM DỰNG GIAO DIỆN =====
 
@@ -48,8 +68,11 @@ function createEl(tag, className, text) {
   return node;
 }
 
+/** Bỏ cả ô nhập và nút, để câu trả lời không dựng được form đăng nhập giả. */
 function renderMarkdown(text) {
-  return DOMPurify.sanitize(marked.parse(text));
+  return DOMPurify.sanitize(marked.parse(text), {
+    FORBID_TAGS: ["form", "input", "button", "textarea", "select"],
+  });
 }
 
 function scrollToBottom() {
@@ -152,7 +175,10 @@ function addMeta(row, steps, sources) {
 
 // ===== GỌI SERVER =====
 
-/** Gọi fetch. Server trả lỗi thì ném Error với câu báo lỗi của server. */
+/**
+ * Gọi fetch. Server trả lỗi thì ném Error với câu báo lỗi của server.
+ * Lỗi 401 (chưa đăng nhập, hoặc phiên đăng nhập hết hạn) thì hiện thêm form đăng nhập.
+ */
 async function api(url, options) {
   let response;
   try {
@@ -163,9 +189,74 @@ async function api(url, options) {
   }
   // 204 (xóa thành công) không có body, gọi response.json() sẽ lỗi.
   const data = response.status === 204 ? null : await response.json();
+  if (response.status === 401) showLogin();
   if (!response.ok) throw new Error(data?.error || `Lỗi HTTP ${response.status}`);
   return data;
 }
+
+// ===== ĐĂNG KÝ, ĐĂNG NHẬP =====
+
+// Các tab dùng chung cookie. Đăng nhập hay đăng xuất ở 1 tab thì các tab khác phải tải lại.
+// Nếu không, các tab đó vẫn hiện hội thoại của user cũ.
+const authChannel = new BroadcastChannel("auth");
+authChannel.addEventListener("message", () => location.reload());
+
+function showLogin() {
+  els.sidebar.hidden = true;
+  els.main.hidden = true;
+  els.login.hidden = false;
+}
+
+els.loginSwitch.addEventListener("click", () => {
+  registering = !registering;
+  els.loginError.textContent = "";
+  els.passwordAgain.value = "";
+  els.passwordAgain.hidden = !registering;
+  els.passwordAgain.required = registering;
+  // Trình duyệt dựa vào autocomplete để biết nên điền mật khẩu đã lưu hay gợi ý mật khẩu mới.
+  els.password.autocomplete = registering ? "new-password" : "current-password";
+  els.loginSubmit.textContent = registering ? "Đăng ký" : "Đăng nhập";
+  els.loginSwitch.textContent = registering ? "Đã có tài khoản? Đăng nhập" : "Chưa có tài khoản? Đăng ký";
+});
+
+els.login.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  els.loginError.textContent = "";
+  if (registering && els.password.value !== els.passwordAgain.value) {
+    els.loginError.textContent = "Hai lần nhập mật khẩu không giống nhau.";
+    return;
+  }
+  try {
+    await api(registering ? "/register" : "/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: els.username.value,
+        password: els.password.value,
+      }),
+    });
+  } catch (error) {
+    els.loginError.textContent = error.message;
+    return;
+  }
+  // Tải lại trang để xóa hết tin nhắn của user trước còn trên trang.
+  // URL giữ nguyên hash, nên phiên hết hạn rồi đăng nhập lại thì vẫn mở đúng hội thoại cũ.
+  authChannel.postMessage("changed");
+  location.reload();
+});
+
+document.getElementById("logout").addEventListener("click", async () => {
+  try {
+    await api("/logout", { method: "POST" });
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  // Bỏ hash, để user đăng nhập sau không mở nhầm hội thoại của user này.
+  history.replaceState(null, "", location.pathname);
+  authChannel.postMessage("changed");
+  location.reload();
+});
 
 // ===== HỘI THOẠI =====
 
@@ -197,6 +288,7 @@ async function refreshThreads() {
 
 function startNewChat() {
   if (busy) return;
+  viewVersion++;
   currentThreadId = crypto.randomUUID();
   // replaceState đổi URL mà không tải lại trang.
   history.replaceState(null, "", location.pathname);
@@ -210,15 +302,20 @@ function startNewChat() {
 
 async function openThread(threadId) {
   if (busy) return;
+  const version = ++viewVersion;
   let data;
   try {
     data = await api(`/threads/${threadId}`);
   } catch {
+    if (version !== viewVersion) return;
+    // Phiên đăng nhập hết hạn. Giữ nguyên hash để đăng nhập lại thì mở đúng hội thoại đang xem.
+    if (!els.login.hidden) return;
     // Hội thoại đã bị xóa, hoặc server lỗi.
     startNewChat();
     await refreshThreads();
     return;
   }
+  if (version !== viewVersion) return;
   currentThreadId = threadId;
   history.replaceState(null, "", `#${threadId}`);
   els.messageList.replaceChildren();
@@ -243,8 +340,11 @@ async function removeThread(threadId, title) {
   try {
     await api(`/threads/${threadId}`, { method: "DELETE" });
   } catch (error) {
-    // VD hội thoại này đang trả lời câu hỏi ở tab khác.
+    // Phiên đăng nhập hết hạn, form đăng nhập đã hiện.
+    if (!els.login.hidden) return;
+    // VD hội thoại này đang trả lời câu hỏi ở tab khác, hoặc đã bị xóa ở tab khác.
     alert(error.message);
+    await refreshThreads();
     return;
   }
   if (threadId === currentThreadId) startNewChat();
@@ -256,6 +356,7 @@ async function removeThread(threadId, title) {
 async function sendQuestion(question) {
   if (busy) return;
   busy = true;
+  viewVersion++;
   updateSendButton();
 
   addUserMessage(question);
@@ -275,6 +376,11 @@ async function sendQuestion(question) {
   } catch (error) {
     row.classList.add("error");
     answer.textContent = error.message;
+    // Trả câu hỏi về ô nhập để user gửi lại, không phải gõ lại. User đang gõ câu khác thì giữ câu đó.
+    if (els.question.value === "") {
+      els.question.value = question;
+      autoGrow();
+    }
   }
   // Đặt ngoài khối try, để tải sidebar lỗi thì câu trả lời vẫn hiện bình thường.
   refreshThreads().catch((error) => console.error(error));
@@ -342,10 +448,29 @@ els.file.addEventListener("change", async () => {
 
 // ===== KHỞI ĐỘNG =====
 
-const hashThreadId = location.hash.slice(1);
-if (THREAD_ID_PATTERN.test(hashThreadId)) {
-  openThread(hashThreadId);
-} else {
-  startNewChat();
-  refreshThreads();
+async function start() {
+  let user;
+  try {
+    user = await api("/me");
+  } catch (error) {
+    // Lỗi 401 thì hàm api đã hiện form. Form chưa hiện nghĩa là lỗi khác, VD Postgres tắt.
+    if (els.login.hidden) {
+      showLogin();
+      els.loginError.textContent = error.message;
+    }
+    return;
+  }
+  els.accountName.textContent = user.username;
+  els.sidebar.hidden = false;
+  els.main.hidden = false;
+
+  const hashThreadId = location.hash.slice(1);
+  if (THREAD_ID_PATTERN.test(hashThreadId)) {
+    await openThread(hashThreadId);
+  } else {
+    startNewChat();
+    await refreshThreads();
+  }
 }
+
+start();

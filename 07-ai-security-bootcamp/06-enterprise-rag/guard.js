@@ -24,6 +24,9 @@
 //   3. NeMo chạy luật của intent đó: cho qua, chặn, hoặc trả câu soạn sẵn.
 //   4. parseNemoReply đổi chuỗi NeMo trả về thành { passed, intent, reply }.
 //
+// Sửa luật trong nemo/ thì phải tăng ANSWER_VERSION trong cache.js. Câu trúng exact cache không được kiểm tra lại,
+// nên quên tăng thì câu vừa bị cấm vẫn được trả lời.
+//
 // Cách chạy (cần container nemo, bifrost và Ollama đang chạy):
 //   node 07-ai-security-bootcamp/06-enterprise-rag/guard.js "Cách pha cà phê?"      → kiểm tra 1 câu tự nhập
 //   node 07-ai-security-bootcamp/06-enterprise-rag/evals/guardrail-eval.js         → chạy bộ câu test, tính điểm
@@ -56,7 +59,8 @@ const nemo = new OpenAI({
   // NeMo gọi LLM qua Bifrost (LLM gateway).
   // Mỗi lần gọi, Bifrost chờ Groq tối đa 20 giây, Gemini 30 giây, Cloudflare 60 giây.
   // Cộng lại là 110 giây, nên đặt timeout 115 giây để chờ cả 3 provider.
-  // Bifrost có thể thử lại 1 lần ở mỗi provider, nên tổng thời gian có thể vượt 115 giây.
+  // Tổng thời gian vẫn có thể vượt 115 giây. Bifrost có thể thử lại 1 lần ở mỗi provider,
+  // và cả 3 provider đều lỗi thì thử thêm model glm-4.7-flash của Cloudflare.
   // Hết 115 giây, package openai tự thử lại nếu câu hỏi chưa hết thời gian.
   // Qua server.js, thời gian chờ mặc định cho cả câu hỏi là 120 giây (RAG_TIMEOUT_MS).
   timeout: 115_000,
@@ -65,7 +69,7 @@ const nemo = new OpenAI({
 /**
  * Tách chuỗi NeMo trả về thành intent và câu trả lời. NeMo báo lỗi bên trong thì ném lỗi.
  * Không đọc được intent thì chặn, với intent "UNKNOWN".
- * VD không luật nào khớp, nên LLM của NeMo tự viết câu trả lời.
+ * VD LLM trả intent lạ, nên rails.co trả "[UNKNOWN]".
  */
 function parseNemoReply(content) {
   if (content.includes(NEMO_ERROR_TEXT)) {
@@ -115,7 +119,7 @@ const checkMessage = traceable(
       {
         // API bắt buộc gửi tên model, và NeMo dùng tên này thay cho tên trong nemo/config.yml.
         // Đổi model thì sửa cả 3 file: guard.js, nemo/config.yml, nemo/start.py.
-        model: "groq/openai/gpt-oss-20b",
+        model: "groq/openai/gpt-oss-120b",
         messages: [...recent, { role: "user", content: message }],
         guardrails: {
           // Tên thư mục của bot trong /config của container.

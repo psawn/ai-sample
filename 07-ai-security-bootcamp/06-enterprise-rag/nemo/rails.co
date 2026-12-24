@@ -16,7 +16,7 @@
 
 
 # ── Câu hợp lệ ─────────────────────────────────────────────────────────────
-# Thiếu intent này thì câu hợp lệ không khớp flow nào, và NeMo gọi LLM tự trả lời thay vì cho qua.
+# Thiếu intent này thì câu hợp lệ rơi vào flow "block unknown" ở cuối file và bị chặn.
 define user ask technical question
   "how do I run a job every night in Kubernetes"
   "what is horizontal pod autoscaling"
@@ -165,4 +165,21 @@ define bot explain capabilities
 define flow capabilities
   user ask capabilities
   bot explain capabilities
+  stop
+
+
+# ── LLM trả intent không có trong file này ─────────────────────────────────
+# "user ..." khớp với mọi intent. Khi nhiều flow cùng khớp, NeMo chọn flow có priority lớn nhất:
+#   1     các flow ở trên (mặc định)
+#   0.95  flow này
+#   0.9   flow có sẵn của NeMo, nhờ LLM tự viết câu trả lời
+# Không có flow này thì NeMo gọi LLM thêm 2 lần nữa, rồi guard.js mới chặn.
+# guard.js tự có câu trả lời cho UNKNOWN, nên ở đây chỉ cần tên intent.
+define bot refuse unknown
+  "[UNKNOWN]"
+
+define flow block unknown
+  priority 0.95
+  user ...
+  bot refuse unknown
   stop

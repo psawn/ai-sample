@@ -1,5 +1,6 @@
 // =======================================================================
-// TEST INGEST: file đã ingest được sửa, và Ollama hoặc Qdrant lỗi ở từng thời điểm.
+// TEST INGEST: sửa file đã ingest, Ollama hoặc Qdrant lỗi ở từng thời điểm,
+// --wipe lỗi giữa chừng, và file được thêm trong lúc --watch đang đồng bộ.
 //
 // Từ cần biết:
 // - Ollama giả: thay hàm embedDocuments, trả vector có sẵn. Không cần bật Ollama.
@@ -15,7 +16,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { after, before, beforeEach, test } = require("node:test");
 
-const { qdrant, embeddings } = require("../clients");
+const { qdrant, ingestEmbeddings } = require("../clients");
 const config = require("../config");
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ingest-test-"));
@@ -28,6 +29,7 @@ const upsert = qdrant.upsert.bind(qdrant);
 
 let ensureCollection;
 let ingestFile;
+let watchFolders;
 
 /** Ghi file có `count` mục, mỗi mục đủ dài để thành 1 chunk. word cho biết chunk thuộc bản cũ hay bản mới của file. */
 function writeFile(word, count) {
@@ -49,8 +51,12 @@ async function storedWords() {
     .map(({ payload }) => payload.text.match(/old|new/)[0]);
 }
 
+function readManifest() {
+  return JSON.parse(fs.readFileSync(config.MANIFEST_PATH, "utf8"));
+}
+
 function savedHash() {
-  return JSON.parse(fs.readFileSync(config.MANIFEST_PATH, "utf8"))[SOURCE].hash;
+  return readManifest()[SOURCE].hash;
 }
 
 before(() => {
@@ -59,15 +65,16 @@ before(() => {
   Object.assign(config, {
     COLLECTION: "test_ingest",
     DATA_DIR: dataDir,
+    SOURCE_DIRS: [path.dirname(filePath)],
     PROCESSED_DIR: path.join(dataDir, "processed"),
     MANIFEST_PATH: path.join(dataDir, "processed", "manifest.json"),
   });
-  ({ ensureCollection, ingestFile } = require("../ingest"));
+  ({ ensureCollection, ingestFile, watchFolders } = require("../ingest"));
 });
 
 // Mỗi test bắt đầu khi bản cũ của file đã ingest xong, có 4 chunk.
 beforeEach(async () => {
-  embeddings.embedDocuments = embedDocuments;
+  ingestEmbeddings.embedDocuments = embedDocuments;
   qdrant.upsert = upsert;
   await ensureCollection(true);
   writeFile("old", 4);
@@ -89,7 +96,7 @@ test("file sửa xong ít chunk hơn: chunk thừa của bản cũ bị xóa", a
 
 test("Ollama lỗi: Qdrant vẫn còn đủ bản cũ", async () => {
   const oldHash = savedHash();
-  embeddings.embedDocuments = async () => {
+  ingestEmbeddings.embedDocuments = async () => {
     throw new Error("Ollama tắt");
   };
   writeFile("new", 2);
@@ -111,4 +118,42 @@ test("Qdrant lỗi lúc upsert: khôi phục file về bản cũ vẫn được 
   await ingestFile(filePath, "test");
   assert.deepEqual(await storedWords(), ["old", "old", "old", "old"]);
   assert.notEqual(savedHash(), "");
+});
+
+test("--wipe lỗi lúc tạo index: manifest vẫn được xóa, nên lần sau ingest lại hết", async (t) => {
+  const mock = t.mock.method(qdrant, "createPayloadIndex", async () => {
+    throw new Error("Qdrant lỗi");
+  });
+  await assert.rejects(ensureCollection(true), /Qdrant lỗi/);
+  assert.deepEqual(readManifest(), {});
+
+  mock.mock.restore();
+  await ensureCollection(false);
+  await ingestFile(filePath, "test");
+  assert.deepEqual(await storedWords(), ["old", "old", "old", "old"]);
+});
+
+test("--watch: file thêm trong lúc đồng bộ vẫn được ingest", async () => {
+  const latePath = path.join(path.dirname(filePath), "late.md");
+  writeFile("new", 2);
+  // File thứ 2 xuất hiện khi syncAll đang ingest file đầu, sau khi đã đọc xong danh sách file.
+  ingestEmbeddings.embedDocuments = async (texts) => {
+    if (!fs.existsSync(latePath)) fs.writeFileSync(latePath, "## Late\n\nnew");
+    return embedDocuments(texts);
+  };
+  const watcher = await watchFolders();
+  try {
+    assert.deepEqual(await storedWords(), ["new", "new"]);
+    for (
+      let i = 0;
+      i < 100 && !readManifest()["true_data/late.md"]?.hash;
+      i++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(readManifest()["true_data/late.md"]?.hash);
+  } finally {
+    await watcher.close();
+    fs.rmSync(latePath, { force: true });
+  }
 });

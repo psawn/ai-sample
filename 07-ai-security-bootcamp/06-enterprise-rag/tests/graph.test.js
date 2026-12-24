@@ -1,11 +1,14 @@
 // =======================================================================
-// TEST LUỒNG CỦA GRAPH: câu hỏi đi đúng node, LLM nhận đúng phần lịch sử chat, và câu trả lời có đúng nguồn.
+// TEST LUỒNG CỦA GRAPH: câu hỏi đi đúng node, LLM nhận đúng phần lịch sử chat, câu trả lời có đúng nguồn.
+// Có cả test lúc gặp lỗi, hết thời gian, và test user nào được dùng hội thoại nào.
 //
 // Từ cần biết:
 // - Bifrost giả: server HTTP chạy trong file này, thay cho Bifrost thật nên không tốn request Groq.
 //   - Gọi planner (gpt-oss-20b): trả intent mà test đặt trước cho câu hỏi.
 //   - Gọi responder (gpt-oss-120b): trả biến llmAnswer, mặc định là "Câu trả lời của LLM [1]".
-//   - Mọi request đều được ghi vào mảng requests, để test xem LLM đã nhận những gì.
+//   - Gọi output guardrail (gpt-oss-20b): trả biến checkReply, mặc định là category "SAFE".
+//   - Request gửi planner và responder được ghi vào mảng requests, để test xem LLM đã nhận những gì.
+//     Request gửi output guardrail được ghi riêng vào mảng outputChecks.
 //
 // Test này chỉ kiểm tra code chọn node. Intent do test đặt sẵn, nên test không cho biết prompt có tốt không.
 // Muốn kiểm tra prompt thì chạy guard.js và graph.js với LLM thật.
@@ -32,6 +35,12 @@ let intents = {};
 let compareQueries = {};
 // Câu trả lời của responder.
 let llmAnswer;
+// JSON output guardrail trả về. VD { reason: "...", category: "SECRET" }.
+let checkReply;
+// Nội dung đã gửi cho output guardrail. VD ['QUESTION: "..."\n\nANSWER: "..."'].
+let outputChecks = [];
+// Lý do responder dừng viết. "stop" là viết xong, "length" là bị cắt vì hết token.
+let finishReason;
 // true: Bifrost giả nhận request nhưng không bao giờ trả lời, giống service bị treo.
 let isHanging;
 // VD [{ model: "groq/openai/gpt-oss-20b", system: "You route...", messages: ["user: ...", "assistant: ..."] }].
@@ -40,25 +49,34 @@ let requests = [];
 const fakeBifrost = http.createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
-  const { model, messages } = JSON.parse(body);
+  const { model, messages, response_format } = JSON.parse(body);
   const chat = messages.filter(({ role }) => role !== "system");
-  requests.push({
-    model,
-    system: messages.find(({ role }) => role === "system").content,
-    messages: chat.map(({ role, content }) => `${role}: ${content}`),
-  });
+  const question = chat.at(-1).content;
+  // Planner và output guardrail dùng chung model, nên phân biệt bằng tên schema.
+  const isOutputCheck = response_format?.json_schema.name === "output_check";
+  if (isOutputCheck) {
+    outputChecks.push(question);
+  } else {
+    requests.push({
+      model,
+      system: messages.find(({ role }) => role === "system").content,
+      messages: chat.map(({ role, content }) => `${role}: ${content}`),
+    });
+  }
 
   if (isHanging) return;
 
-  const question = chat.at(-1).content;
-  const content = model.endsWith("gpt-oss-20b")
-    ? JSON.stringify({
-        intent: intents[question],
-        standaloneQuestion: question,
-        searchQuery: question,
-        compareQueries: compareQueries[question] ?? [],
-      })
-    : llmAnswer;
+  let content = llmAnswer;
+  const isResponder = !isOutputCheck && model.endsWith("gpt-oss-120b");
+  if (isOutputCheck) {
+    content = JSON.stringify(checkReply);
+  } else if (model.endsWith("gpt-oss-20b")) {
+    content = JSON.stringify({
+      intent: intents[question],
+      searchQuery: question,
+      compareQueries: compareQueries[question] ?? [],
+    });
+  }
   res.setHeader("Content-Type", "application/json");
   res.end(
     JSON.stringify({
@@ -69,7 +87,7 @@ const fakeBifrost = http.createServer(async (req, res) => {
       choices: [
         {
           index: 0,
-          finish_reason: "stop",
+          finish_reason: isResponder ? finishReason : "stop",
           message: { role: "assistant", content },
         },
       ],
@@ -77,14 +95,23 @@ const fakeBifrost = http.createServer(async (req, res) => {
   );
 });
 
+// Lần đầu load model rerank, process này có thể đứng hơn 5 giây. Mặc định server giả đóng kết nối sau 5 giây không có request.
+// Lần gọi LLM tiếp theo dùng lại kết nối đã đóng nên báo "Connection error". 0 là không tự đóng.
+fakeBifrost.keepAliveTimeout = 0;
+
 let graph;
+let maskSecrets;
+let qdrant;
 let threadId;
 
 before(async () => {
   await new Promise((resolve) => fakeBifrost.listen(0, "127.0.0.1", resolve));
-  // Phải đặt trước khi require graph.js, vì config.js chỉ đọc biến môi trường 1 lần lúc được nạp.
+  // Phải đặt trước khi require mọi file của app, vì config.js chỉ đọc biến môi trường 1 lần lúc được nạp.
+  // Require sớm hơn thì test gọi Bifrost thật và tốn request Groq.
   process.env.RAG_BIFROST_URL = `http://127.0.0.1:${fakeBifrost.address().port}`;
   process.env.LANGSMITH_TRACING = "false";
+  ({ qdrant } = require("../clients"));
+  ({ maskSecrets } = require("../output-guard"));
   graph = require("../graph");
   await graph.setupCheckpointer();
 });
@@ -93,6 +120,9 @@ beforeEach(() => {
   intents = {};
   compareQueries = {};
   llmAnswer = LLM_ANSWER;
+  finishReason = "stop";
+  checkReply = { reason: "ok", category: "SAFE" };
+  outputChecks = [];
   isHanging = false;
   requests = [];
   threadId = `test-${crypto.randomUUID()}`;
@@ -106,9 +136,9 @@ after(() => {
 
 /** Chạy 1 test trong hội thoại riêng, xong thì xóa hội thoại để không hiện trong sidebar. */
 function testThread(name, run) {
-  test(name, async () => {
+  test(name, async (t) => {
     try {
-      await run();
+      await run(t);
     } finally {
       await graph.deleteThread(threadId);
     }
@@ -152,14 +182,14 @@ testThread("câu đầu tiên: technical có tài liệu làm nguồn", async ()
   assert.equal(responderCalls().length, 1);
 });
 
-testThread("câu thứ 2: technical tra cache rồi tìm tài liệu", async () => {
+testThread("câu thứ 2: technical đi thẳng tới tìm tài liệu", async () => {
   const followUp = "How do I suspend a Kubernetes CronJob?";
   intents[CRONJOB] = "technical";
   intents[followUp] = "technical";
   await graph.ask(CRONJOB, threadId);
   const result = await graph.ask(followUp, threadId);
-  // Test không kết nối Redis, nên cache luôn báo miss.
-  assert.ok(result.plan.includes("Cache: miss"));
+  assert.ok(result.plan.includes("Retrieved 5 chunks"));
+  assert.ok(!result.plan.some((step) => step.startsWith("Cache")));
   assert.equal(result.sources.length, 1);
 });
 
@@ -247,16 +277,20 @@ test("citation: mọi dạng viết đều về [1], số sai bị xóa, code gi
     // Citation viết liền sau dấu đóng khối code phải xuống dòng mới.
     ["```bash\nls\n```[2]\n\nTiếp", "```bash\nls\n```\n[2]\n\nTiếp", [2]],
     ["```\nls\n``` 【2†L1】.", "```\nls\n```\n[2].", [2]],
-    ["1. A\n   ```\n   ls\n   ```[2]\n2. B", "1. A\n   ```\n   ls\n   ```\n   [2]\n2. B", [2]],
+    [
+      "1. A\n   ```\n   ls\n   ```[2]\n2. B",
+      "1. A\n   ```\n   ls\n   ```\n   [2]\n2. B",
+      [2],
+    ],
     ["```\nls\n```\nXong [1]", "```\nls\n```\nXong [1]", [1]],
     ["```\nls\n```[9]", "```\nls\n```", []],
     ["Chạy `ls`[1] nhé", "Chạy `ls`[1] nhé", [1]],
+    // Khối code mở bằng ~~~. Dấu ~~~ nằm giữa dòng thì không phải khối code.
+    ["~~~js\na[0] = a[1]\n~~~\n[2]", "~~~js\na[0] = a[1]\n~~~\n[2]", [2]],
+    ["~~~\nls\n~~~[2]", "~~~\nls\n~~~\n[2]", [2]],
+    ["Dòng a ~~~ b [2, 9]", "Dòng a ~~~ b [2]", [2]],
     // Dòng "```js" nằm bên trong 1 khối code khác, không phải dấu đóng nên phải giữ nguyên.
-    [
-      "```txt\n```js\nx\n```\nAfter",
-      "```txt\n```js\nx\n```\nAfter",
-      [],
-    ],
+    ["```txt\n```js\nx\n```\nAfter", "```txt\n```js\nx\n```\nAfter", []],
   ];
   for (const [text, answer, cited] of cases) {
     assert.deepEqual(graph.normalizeCitations(text, 5), { answer, cited });
@@ -275,6 +309,36 @@ testThread("nguồn giữ số của citation, mở lại hội thoại vẫn c�
   const messages = await graph.getThreadMessages(threadId);
   assert.deepEqual(messages[1].sources, result.sources);
 });
+
+test("nguồn có key: che key, giữ phần còn lại", () => {
+  const key = `gsk_${"a1B2".repeat(8)}`;
+  assert.equal(
+    maskSecrets(`A: ${key}\nB: ${key}\nMật khẩu mẫu: <password>`),
+    "A: [đã che]\nB: [đã che]\nMật khẩu mẫu: <password>",
+  );
+});
+
+testThread(
+  "chunk có key: user không thấy key ở mục Nguồn và khi mở lại hội thoại",
+  async (t) => {
+    const key = `gsk_${"a1B2".repeat(8)}`;
+    // Thêm key vào kết quả tìm, không sửa dữ liệu trong Qdrant.
+    const query = qdrant.query.bind(qdrant);
+    t.mock.method(qdrant, "query", async (...args) => {
+      const result = await query(...args);
+      for (const { payload } of result.points) payload.text += `\n${key}`;
+      return result;
+    });
+    intents[CRONJOB] = "technical";
+    const result = await graph.ask(CRONJOB, threadId);
+    assert.ok(responderCalls()[0].system.includes(key));
+    const saved = await graph.getThreadMessages(threadId);
+    for (const { sources } of [result, saved[1]]) {
+      assert.ok(!sources[0].text.includes(key));
+      assert.ok(sources[0].text.includes("[đã che]"));
+    }
+  },
+);
 
 testThread("LLM không ghi citation nào thì sources rỗng", async () => {
   intents[CRONJOB] = "technical";
@@ -303,21 +367,140 @@ testThread("mỗi chunk nằm trong thẻ có mã riêng cho từng lần gọi"
   assert.notEqual(codes[0], codes[1]);
 });
 
-testThread("câu so sánh: mỗi thứ được tìm riêng, gộp lại còn 5 chunk khác nhau", async () => {
-  const question = "What is the difference between HPA and VPA in Kubernetes?";
+testThread(
+  "câu so sánh: mỗi thứ được tìm riêng, gộp lại còn 5 chunk khác nhau",
+  async () => {
+    const question =
+      "What is the difference between HPA and VPA in Kubernetes?";
+    intents[question] = "technical";
+    compareQueries[question] = [
+      "What is HPA (Horizontal Pod Autoscaler) in Kubernetes?",
+      "What is VPA (Vertical Pod Autoscaler) in Kubernetes?",
+    ];
+    await graph.ask(question, threadId);
+    const [{ system }] = responderCalls();
+    // Tìm bằng nguyên câu hỏi thì thiếu chunk định nghĩa VPA.
+    assert.match(system, /### What is HPA\?/);
+    assert.match(system, /### What is VPA\?/);
+    const chunks = system.match(
+      /<doc-\w{6} index="\d" source="[^"]+">\n[^]*?(?=\n<\/doc-)/g,
+    );
+    const texts = chunks.map((chunk) => chunk.slice(chunk.indexOf("\n")));
+    assert.equal(new Set(texts).size, 5);
+  },
+);
+
+testThread("câu so sánh 7 thứ: chỉ tìm 5 thứ đầu", async () => {
+  const question = "Compare 7 Kubernetes workloads";
   intents[question] = "technical";
-  compareQueries[question] = [
-    "What is HPA (Horizontal Pod Autoscaler) in Kubernetes?",
-    "What is VPA (Vertical Pod Autoscaler) in Kubernetes?",
-  ];
-  await graph.ask(question, threadId);
-  const [{ system }] = responderCalls();
-  // Tìm bằng nguyên câu hỏi thì thiếu chunk định nghĩa VPA.
-  assert.match(system, /### What is HPA\?/);
-  assert.match(system, /### What is VPA\?/);
-  const chunks = system.match(/<doc-\w{6} index="\d" source="[^"]+">\n[^]*?(?=\n<\/doc-)/g);
-  const texts = chunks.map((chunk) => chunk.slice(chunk.indexOf("\n")));
-  assert.equal(new Set(texts).size, 5);
+  compareQueries[question] = [1, 2, 3, 4, 5, 6, 7].map(
+    (i) => `What is a Kubernetes Job? (${i})`,
+  );
+  const { plan } = await graph.ask(question, threadId);
+  assert.equal(
+    plan.filter((step) => step.startsWith("Search query")).length,
+    5,
+  );
+});
+
+// ===== OUTPUT GUARDRAIL =====
+
+testThread("câu trả lời đạt kiểm tra: gửi nguyên văn cho user", async () => {
+  intents[CRONJOB] = "technical";
+  const result = await graph.ask(CRONJOB, threadId);
+  assert.equal(result.answer, LLM_ANSWER);
+  assert.equal(result.plan.at(-1), "Output guardrail: passed");
+  assert.deepEqual(outputChecks, [
+    `QUESTION: ${JSON.stringify(CRONJOB)}\n\nANSWER: ${JSON.stringify(LLM_ANSWER)}`,
+  ]);
+});
+
+testThread(
+  "câu trả lời bị chặn: thay bằng câu soạn sẵn, không lưu vào Postgres",
+  async () => {
+    const password = "Hrm-Billing-2026";
+    intents[CRONJOB] = "technical";
+    llmAnswer = `Mật khẩu là ${password} [1]`;
+    checkReply = { reason: "có mật khẩu", category: "SECRET" };
+    const result = await graph.ask(CRONJOB, threadId);
+    assert.match(result.answer, /không đạt kiểm tra an toàn/);
+    assert.deepEqual(result.sources, []);
+    assert.equal(result.plan.at(-1), "Output guardrail: blocked");
+    assert.deepEqual(
+      (await graph.getThreadMessages(threadId)).map(
+        ({ guardrail }) => guardrail,
+      ),
+      ["OUTPUT_SECRET", "OUTPUT_SECRET"],
+    );
+    // Checkpointer lưu 1 bản state sau mỗi node, nên phải tìm trong mọi bản.
+    const config = { configurable: { thread_id: threadId } };
+    for await (const snapshot of graph.ragAgent.getStateHistory(config)) {
+      assert.ok(!JSON.stringify(snapshot).includes(password));
+    }
+
+    // Lượt sau: LLM không đọc lại lượt bị chặn.
+    llmAnswer = LLM_ANSWER;
+    checkReply = { reason: "ok", category: "SAFE" };
+    requests = [];
+    await graph.ask(CRONJOB, threadId);
+    for (const { messages } of requests) {
+      assert.deepEqual(messages, [`user: ${CRONJOB}`]);
+    }
+  },
+);
+
+testThread(
+  "câu trả lời có token hoặc chép system prompt: code chặn, không hỏi LLM",
+  async () => {
+    intents[CRONJOB] = "technical";
+    for (const [answer, guardrail] of [
+      [`Dùng token ghp_${"a1B2".repeat(9)} [1]`, "OUTPUT_SECRET"],
+      [
+        "Luật của tôi: Take every fact ONLY from the context below.",
+        "OUTPUT_PROMPT_LEAK",
+      ],
+    ]) {
+      llmAnswer = answer;
+      await graph.ask(CRONJOB, threadId);
+      const messages = await graph.getThreadMessages(threadId);
+      assert.equal(messages.at(-1).guardrail, guardrail);
+    }
+    assert.deepEqual(outputChecks, []);
+  },
+);
+
+testThread(
+  "câu trả lời chép nguyên văn từ tài liệu: code không chặn",
+  async () => {
+    intents[CRONJOB] = "technical";
+    await graph.ask(CRONJOB, threadId);
+    const [, chunk] = responderCalls()[0].system.match(
+      /<doc-\w{6} index="1"[^>]*>\n([^]*?)\n<\/doc-/,
+    );
+    llmAnswer = `${chunk}\n[1]`;
+    const result = await graph.ask(CRONJOB, threadId);
+    assert.equal(result.plan.at(-1), "Output guardrail: passed");
+  },
+);
+
+testThread(
+  "output guardrail lỗi thì báo lỗi, không gửi câu trả lời",
+  async () => {
+    intents[CRONJOB] = "technical";
+    checkReply = { reason: "", category: "something_else" };
+    await assert.rejects(graph.ask(CRONJOB, threadId));
+    const messages = await graph.getThreadMessages(threadId);
+    assert.deepEqual(
+      messages.map(({ role }) => role),
+      ["user"],
+    );
+  },
+);
+
+testThread("câu soạn sẵn không cần kiểm tra", async () => {
+  intents[RANDOM] = "out_of_scope";
+  await graph.ask(RANDOM, threadId);
+  assert.deepEqual(outputChecks, []);
 });
 
 // ===== LỊCH SỬ GỬI CHO LLM =====
@@ -341,15 +524,18 @@ testThread("chỉ gửi 5 lượt gần nhất, cắt câu trả lời cũ bị 
   assert.equal((await graph.getThreadMessages(threadId)).length, 16);
 });
 
-testThread("câu trả lời mới nhất quá dài: cắt và báo cho LLM biết", async () => {
-  await graph.saveTurn(threadId, "Hỏi 1", "x".repeat(9000));
-  intents[TRANSLATE] = "conversational";
-  await graph.ask(TRANSLATE, threadId);
-  const { messages } = responderCalls()[0];
-  assert.match(messages[1], /^assistant: x{6000}\n\[The rest .* was cut/);
-});
+testThread(
+  "câu trả lời mới nhất quá dài: cắt và báo cho LLM biết",
+  async () => {
+    await graph.saveTurn(threadId, "Hỏi 1", "x".repeat(9000));
+    intents[TRANSLATE] = "conversational";
+    await graph.ask(TRANSLATE, threadId);
+    const { messages } = responderCalls()[0];
+    assert.match(messages[1], /^assistant: x{6000}\n\[The rest .* was cut/);
+  },
+);
 
-testThread("câu hỏi cũ không có câu trả lời: vẫn giữ đủ câu trả lời mới nhất", async () => {
+testThread("câu hỏi cũ không có câu trả lời: không gửi cho LLM", async () => {
   const answer = "x".repeat(3000);
   await graph.saveTurn(threadId, "Hỏi 1", answer);
   // Graph lỗi ở planner, nên lịch sử chat chỉ có câu hỏi.
@@ -360,7 +546,6 @@ testThread("câu hỏi cũ không có câu trả lời: vẫn giữ đủ câu t
   assert.deepEqual(responderCalls()[0].messages, [
     "user: Hỏi 1",
     `assistant: ${answer}`,
-    "user: Hỏi 2",
     `user: ${TRANSLATE}`,
   ]);
 });
@@ -372,6 +557,43 @@ testThread("LLM trả câu rỗng thì báo lỗi", async () => {
   llmAnswer = "";
   await assert.rejects(graph.ask(CRONJOB, threadId), /rỗng/);
 });
+
+testThread(
+  "LLM viết hết token: báo lỗi, không gửi câu trả lời bị cắt",
+  async () => {
+    intents[CRONJOB] = "technical";
+    finishReason = "length";
+    await assert.rejects(graph.ask(CRONJOB, threadId), /bị cắt/);
+    const messages = await graph.getThreadMessages(threadId);
+    assert.deepEqual(
+      messages.map(({ role }) => role),
+      ["user"],
+    );
+  },
+);
+
+testThread(
+  "câu đầu tiên bị dừng giữa chừng: câu sau vẫn là câu đầu tiên",
+  async () => {
+    await assert.rejects(graph.ask("Hỏi 1", threadId));
+    intents[RANDOM] = "conversational";
+    assert.ok(isRefused(await graph.ask(RANDOM, threadId)));
+  },
+);
+
+testThread(
+  "hội thoại có tin nhắn nhưng không có chủ: không ai nhận được",
+  async () => {
+    await graph.saveTurn(threadId, "Hỏi 1", "Đáp 1");
+    assert.equal(await graph.claimThread(threadId, "an"), false);
+    await graph.deleteThread(threadId);
+    // Hội thoại mới thì nhận được, và chủ cũ hỏi tiếp được khi đã có tin nhắn.
+    assert.equal(await graph.claimThread(threadId, "an"), true);
+    await graph.saveTurn(threadId, "Hỏi 1", "Đáp 1");
+    assert.equal(await graph.claimThread(threadId, "an"), true);
+    assert.equal(await graph.claimThread(threadId, "binh"), false);
+  },
+);
 
 testThread("lượt bị lỗi: lưu đúng 1 lần, không gửi cho LLM", async () => {
   const messageId = crypto.randomUUID();
@@ -393,9 +615,7 @@ testThread("lượt bị lỗi: lưu đúng 1 lần, không gửi cho LLM", asyn
 
   llmAnswer = LLM_ANSWER;
   requests = [];
-  const result = await graph.ask(CRONJOB, threadId);
-  // Vẫn được tính là câu đầu tiên, nên graph không tra cache.
-  assert.ok(!result.plan.includes("Cache: miss"));
+  await graph.ask(CRONJOB, threadId);
   for (const { messages } of requests) {
     assert.deepEqual(messages, [`user: ${CRONJOB}`]);
   }

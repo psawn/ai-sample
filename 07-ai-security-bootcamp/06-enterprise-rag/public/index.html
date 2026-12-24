@@ -10,7 +10,19 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <aside class="sidebar">
+    <!-- Lúc đầu cả 3 phần login, sidebar, main đều ẩn. app.js hỏi server xem user đã đăng nhập chưa rồi mới hiện. -->
+    <form id="login" class="login" method="post" hidden>
+      <h1>Enterprise RAG</h1>
+      <input id="username" type="text" placeholder="Tên đăng nhập" autocomplete="username" required />
+      <input id="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required />
+      <!-- Chỉ hiện khi đăng ký. App chưa có đổi mật khẩu, nên gõ nhầm mật khẩu lúc đăng ký là mất tài khoản. -->
+      <input id="password-again" type="password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" hidden />
+      <button id="login-submit" type="submit">Đăng nhập</button>
+      <div id="login-error" class="login-error" role="alert"></div>
+      <button id="login-switch" class="login-switch" type="button">Chưa có tài khoản? Đăng ký</button>
+    </form>
+
+    <aside id="sidebar" class="sidebar" hidden>
       <div class="sidebar-top">
         <div class="brand">Enterprise RAG</div>
         <button id="new-chat" class="new-chat" type="button" title="Đoạn chat mới">
@@ -29,10 +41,14 @@
           Thêm tài liệu
         </button>
         <div id="upload-status" class="upload-status"></div>
+        <div class="account">
+          <span id="account-name"></span>
+          <button id="logout" type="button">Đăng xuất</button>
+        </div>
       </div>
     </aside>
 
-    <main class="main">
+    <main id="main" class="main" hidden>
       <div id="messages" class="messages">
         <div id="empty" class="empty">
           <h1>Bạn muốn hỏi gì về tài liệu?</h1>

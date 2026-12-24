@@ -3,8 +3,8 @@
 # - docling:  chuyển PDF, DOCX, PPTX, HTML sang Markdown
 # - bifrost:  LLM gateway. Mọi lần gọi LLM đi qua đây. Thử lần lượt Groq, Gemini, Cloudflare
 # - nemo:     kiểm tra tin nhắn của user (NeMo Guardrails)
-# - postgres: lưu lịch sử chat
-# - redis:    cache câu trả lời
+# - postgres: lưu user, phiên đăng nhập và lịch sử chat
+# - redis:    cache câu trả lời, đếm số câu hỏi của từng user
 #
 # Chạy từ thư mục gốc repo, cần Docker Desktop đang chạy:
 #   docker compose -f 07-ai-security-bootcamp/06-enterprise-rag/docker-compose.yml up -d

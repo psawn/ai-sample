@@ -55,7 +55,7 @@ def wait_until_ready():
 
 def warm_up():
     body = {
-        "model": "groq/openai/gpt-oss-20b",  # trùng với model main trong config.yml
+        "model": "groq/openai/gpt-oss-120b",  # trùng với model main trong config.yml
         "messages": [{"role": "user", "content": "hello"}],
         "guardrails": {"config_id": "enterprise-rag"},
     }

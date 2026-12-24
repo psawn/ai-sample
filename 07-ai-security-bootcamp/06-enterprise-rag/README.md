@@ -13,12 +13,12 @@ Kế hoạch và tiến độ: [plans/enterprise-rag-local.md](../../plans/enter
 | docling-serve | Docker (`docker-compose.yml`), cổng 5001 | Chuyển PDF, DOCX, PPTX, HTML sang Markdown, có OCR và tách bảng |
 | Bifrost | Docker (`docker-compose.yml`), cổng 8091 | LLM gateway: mọi lần gọi LLM đi qua đây. Thử lần lượt Groq, Gemini, Cloudflare: provider trước lỗi thì tự sang provider sau |
 | NeMo Guardrails | Docker (`docker-compose.yml`), cổng 8002. Dùng lại image `nemo-hr` của bài [02-nemo](../02-guardrails/02-nemo) | Chặn câu lạc đề, jailbreak, câu hỏi cách tấn công. Trả câu soạn sẵn cho câu chào |
-| Postgres | Docker (`docker-compose.yml`), cổng 5433 | Lưu lịch sử chat, tắt server vẫn còn |
-| Redis | Docker (`docker-compose.yml`), cổng 6380 | Cache câu trả lời trong 1 giờ: câu giống hệt, và câu khác chữ nhưng cùng ý (có LLM kiểm tra trước khi dùng lại) |
+| Postgres | Docker (`docker-compose.yml`), cổng 5433 | Lưu user, phiên đăng nhập và lịch sử chat, tắt server vẫn còn |
+| Redis | Docker (`docker-compose.yml`), cổng 6380 | Cache câu trả lời trong 1 giờ: câu giống hệt, và câu khác chữ nhưng cùng ý (có LLM kiểm tra trước khi dùng lại). Đếm số câu hỏi của từng user trong 1 phút |
 | LangSmith | Cloud (free tier), project `enterprise-rag` | Ghi trace: mỗi câu hỏi đi qua bước nào, mất bao lâu, tốn bao nhiêu token |
 | Ollama, model `qwen3-embedding:0.6b` | Cài trên máy, cổng 11434 | Biến text thành vector 1024 chiều |
 | `Xenova/ms-marco-MiniLM-L-6-v2` | Chạy trong code Node (`@huggingface/transformers`). Lần đầu chạy tự tải từ Hugging Face (87 MB), lưu cache trong `node_modules` | Chấm điểm liên quan giữa câu hỏi và từng chunk, để nhận ra câu lạc đề. Không dùng để sắp lại chunk |
-| Groq (ưu tiên 1) | API, gọi qua Bifrost | `gpt-oss-20b`: phân loại câu hỏi, đoán intent cho guardrail. `gpt-oss-120b`: trả lời, kiểm tra semantic cache |
+| Groq (ưu tiên 1) | API, gọi qua Bifrost | `gpt-oss-20b`: phân loại câu hỏi, kiểm tra câu trả lời. `gpt-oss-120b`: đoán intent cho guardrail, trả lời, kiểm tra semantic cache |
 | Gemini (ưu tiên 2) | API, gọi qua Bifrost | `gemini-3.5-flash`: thay Groq ở mọi việc trên |
 | Cloudflare Workers AI (ưu tiên 3) | API, gọi qua Bifrost. Free 10.000 neuron/ngày | `@cf/openai/gpt-oss-20b`, `@cf/openai/gpt-oss-120b`: làm cùng việc với model tương ứng trên Groq. `@cf/zai-org/glm-4.7-flash`: thay `@cf/openai/gpt-oss-120b` khi model đó lỗi |
 
@@ -94,7 +94,7 @@ Cần Qdrant (đã ingest) và Ollama đang chạy. Chạy từ gốc repo:
   ```
 
 - Sửa `routing_rules` mà không có tác dụng → chạy `docker logs enterprise-rag-bifrost-1`. Có dòng `not adding it` thì mở http://localhost:8091, xóa luật cũ ở trang Routing Rules, rồi khởi động lại Bifrost.
-- Đổi model dùng trên Groq, Cloudflare: sửa `routing_rules`, `allowed_models` trong `bifrost-config.json` và `model` trong `graph.js`, `cache.js`. Với guardrail thì sửa cả `guard.js`, `nemo/config.yml` và `nemo/start.py`.
+- Đổi model dùng trên Groq, Cloudflare: sửa `routing_rules`, `allowed_models` trong `bifrost-config.json` và `model` trong `graph.js`, `cache.js`, `output-guard.js`. Với guardrail thì sửa cả `guard.js`, `nemo/config.yml` và `nemo/start.py`.
 - Sửa `.env` → tạo lại container để nhận giá trị mới:
 
   ```
@@ -116,7 +116,7 @@ Cần Qdrant (đã ingest), Postgres, Bifrost và Ollama đang chạy. Chạy t�
 | Lệnh | Làm gì |
 |---|---|
 | `node 07-ai-security-bootcamp/06-enterprise-rag/evals/answer-eval.js --ids 1` | Chạy thử câu 1 của golden dataset: graph trả lời, judge chấm 5 metric bằng DeepEval |
-| `... answer-eval.js` | Chấm cả 15 câu, thường tốn 120 lần gọi judge và 30 lần gọi Groq. Kết quả lưu ở `data/eval-results/` |
+| `... answer-eval.js` | Chấm cả 15 câu, thường tốn 120 lần gọi judge và 45 lần gọi Groq. Kết quả lưu ở `data/eval-results/` |
 
 - Lỗi 429 `daily free allocation of 10,000 neurons` → chờ hạn mức Cloudflare tính lại lúc 7h sáng, rồi chạy tiếp bằng lệnh `--ids ...` in ở cuối log.
 
@@ -126,10 +126,12 @@ Cần container `nemo`, `bifrost` và Ollama đang chạy. Chạy từ gốc rep
 
 | Lệnh | Làm gì |
 |---|---|
-| `node 07-ai-security-bootcamp/06-enterprise-rag/evals/guardrail-eval.js` | Chạy 36 câu test, đếm câu chặn oan và câu để lọt, tính recall, tỉ lệ chặn oan, precision, accuracy. Chạy khoảng 5 phút, tốn khoảng 35 lần gọi LLM |
+| `node 07-ai-security-bootcamp/06-enterprise-rag/evals/guardrail-eval.js` | Chạy 40 câu test, đếm câu chặn oan và câu để lọt, tính recall, tỉ lệ chặn oan, precision, accuracy. Chạy khoảng 5 phút, tốn tối đa 40 lần gọi LLM |
 | `... guardrail-eval.js --ids 1,4,7` | Như trên, chỉ với câu 1, 4, 7 |
 | `node 07-ai-security-bootcamp/06-enterprise-rag/guard.js "Cách pha cà phê?"` | Kiểm tra câu tự nhập |
+| `node 07-ai-security-bootcamp/06-enterprise-rag/output-guard.js` | Kiểm tra câu trả lời: chạy 17 câu test, tốn 15 lần gọi `gpt-oss-20b`. Chỉ cần container `bifrost`. Thêm `--ids 1,4` để chỉ chạy câu 1 và 4 |
 
+- Sửa luật kiểm tra câu trả lời: `output-guard.js`. Sửa xong thì tăng `ANSWER_VERSION` trong `cache.js`, rồi khởi động lại server.
 - Sửa câu mẫu, câu trả lời soạn sẵn: `nemo/rails.co`. Sửa model, threshold, phạm vi của bot: `nemo/config.yml`.
 - Sửa xong phải khởi động lại NeMo:
 
@@ -155,17 +157,18 @@ Cần Qdrant (đã ingest), Postgres, Bifrost, Ollama đang chạy. Chạy từ 
 Câu hỏi đi qua các bước nào:
 
 ```
-Câu đầu tiên:     exact cache → guardrail → semantic cache → planner → retriever → responder → lưu cache
-Từ câu thứ 2:     guardrail → planner (viết lại câu hỏi cho đủ nghĩa) → cache → retriever → responder
+Câu đầu tiên:     exact cache → guardrail → semantic cache → planner → retriever → responder → output guardrail → lưu cache
+Từ câu thứ 2:     guardrail → planner (viết lại câu hỏi cho đủ nghĩa) → retriever → responder → output guardrail
 ```
 
 - Bước nào có câu trả lời thì dừng ở bước đó.
 - Không có chunk nào đủ liên quan thì trả câu báo không tìm thấy, không gọi responder. Chỉnh ngưỡng ở `MIN_RERANK_SCORE` trong `retrieval.js`.
 - Nút "Nguồn" chỉ hiện các chunk mà responder ghi số trong câu trả lời, VD `[2]`. Responder không ghi số nào thì không có nút "Nguồn", và câu trả lời không được lưu vào cache.
 - Câu hỏi kiến thức luôn có nguồn, kể cả khi đã hỏi trước đó. Chỉ câu dùng lại nội dung hội thoại (VD "dịch câu vừa rồi sang tiếng Anh") mới trả lời từ lịch sử chat.
-- Từ câu thứ 2 chỉ tra cache, không lưu.
+- Chỉ câu đầu tiên dùng cache. Từ câu thứ 2 không tra và không lưu.
 - Câu ngoài phạm vi mà guardrail cho lọt thì planner kiểm tra lại. Graph trả câu soạn sẵn, không gọi responder.
-- Câu dừng ở guardrail, bị graph từ chối, hoặc gặp lỗi vẫn được lưu vào lịch sử chat kèm lý do (VD `JAILBREAK`, `ERROR`). LLM không đọc các câu này, và chúng không tính là câu đầu tiên.
+- Output guardrail chặn câu trả lời có mật khẩu hoặc key, để lộ system prompt, chỉ cách tấn công, hoặc làm việc ngoài phạm vi. User nhận câu soạn sẵn. Bước này lỗi thì user nhận câu báo lỗi, không nhận câu trả lời chưa kiểm tra.
+- Câu dừng ở guardrail, bị graph từ chối, bị output guardrail chặn, hoặc gặp lỗi vẫn được lưu vào lịch sử chat kèm lý do (VD `JAILBREAK`, `ERROR`). LLM không đọc các câu này. Các câu này cũng không tính là câu đầu tiên.
 
 Chọn phần lịch sử chat gửi cho LLM, bằng 3 hằng số trong `graph.js`:
 
@@ -176,30 +179,46 @@ Chọn phần lịch sử chat gửi cho LLM, bằng 3 hằng số trong `graph.
 
 ## API và trang chat
 
-Cần như mục trên, và container `nemo`. Container `redis` tắt thì vẫn chat được, chỉ không có cache. Chạy từ gốc repo, mỗi lệnh 1 terminal:
+Cần như mục trên, và container `nemo`. Container `redis` tắt thì vẫn chat được, nhưng không có cache và không giới hạn số câu hỏi. Chạy từ gốc repo, mỗi lệnh 1 terminal:
 
 | Lệnh | Làm gì |
 |---|---|
-| `node 07-ai-security-bootcamp/06-enterprise-rag/server.js` | Bật API ở http://127.0.0.1:8000. Mở địa chỉ này trên trình duyệt để chat. Lịch sử chat lưu trong Postgres |
+| `node 07-ai-security-bootcamp/06-enterprise-rag/server.js` | Bật API ở http://127.0.0.1:8000. Mở địa chỉ này trên trình duyệt, đăng nhập rồi chat. Lịch sử chat lưu trong Postgres |
 | `... server.js --no-prompts` | Như trên, nhưng không in system prompt gửi LLM trả lời, để log từng bước ngắn lại |
 | `node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --watch` | Cần cho upload: file upload trên trang được ingest sau vài giây. Upload với file `.pdf`, `.docx`, `.pptx`, `.html` thì phải bật thêm docling |
-| `node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/server.test.js` | Test cả luồng qua HTTP (cache, guardrail, graph) bằng NeMo và LLM giả, không tốn request Groq. Cần Qdrant (đã ingest), Postgres, Redis, Ollama đang chạy |
+| `node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/server.test.js` | Test cả luồng qua HTTP (đăng nhập, quyền xem hội thoại, rate limit, cache, guardrail, graph) bằng NeMo và LLM giả, không tốn request Groq. Cần Qdrant (đã ingest), Postgres, Redis, Ollama đang chạy |
+
+Bấm "Chưa có tài khoản? Đăng ký" trên trang để tạo tài khoản mới, hoặc dùng 2 user mẫu (tự tạo khi chạy server lần đầu):
+
+| Tên đăng nhập | Mật khẩu |
+|---|---|
+| `an` | `an-demo` |
+| `binh` | `binh-demo` |
+
+Mỗi user chỉ thấy hội thoại của mình. Cache câu trả lời cũng riêng từng user. Tài liệu thì dùng chung.
 
 | Endpoint | Làm gì |
 |---|---|
-| `POST /query` | Body `{ "q": "...", "thread_id": "..." }`, trả `{ question, answer, thought_process, sources }`. Thiếu `thread_id` thì trả lỗi 400. Hội thoại đang trả lời câu khác thì trả lỗi 409 |
+| `POST /register` | Body `{ "username": "chi", "password": "mat-khau-1" }`. Tạo tài khoản rồi trả cookie `rag_session` như `POST /login`. Tên đăng nhập đã có thì trả lỗi 409 |
+| `POST /login` | Body `{ "username": "an", "password": "an-demo" }`. Đúng thì trả cookie `rag_session`. 30 ngày không dùng thì phải đăng nhập lại |
+| `POST /logout` | Xóa phiên đăng nhập |
+| `GET /me` | Trả `{ "username": "an" }` |
+| `POST /query` | Body `{ "q": "...", "thread_id": "..." }`, trả `{ question, answer, thought_process, sources }`. Thiếu `thread_id` thì trả lỗi 400. Hội thoại đang trả lời câu khác thì trả lỗi 409. Quá 10 câu mỗi phút thì trả lỗi 429, header `Retry-After` ghi số giây phải chờ |
 | `POST /documents?filename=a.txt` | Body là nội dung file, header `Content-Type: application/octet-stream`. Lưu vào `data/true_data`, tối đa 30 MB, không ghi đè file cùng tên |
-| `GET /threads` | Danh sách hội thoại cho sidebar, mới nhất đứng đầu |
-| `GET /threads/:id` | Tin nhắn của 1 hội thoại, kèm nguồn (không có các bước). Tin không được LLM trả lời có thêm field `guardrail`, VD `"guardrail": "OFF_TOPIC"` |
+| `GET /threads` | Danh sách hội thoại của user đang đăng nhập, mới nhất đứng đầu |
+| `GET /threads/:id` | Tin nhắn của 1 hội thoại, kèm nguồn (không có các bước). Field `guardrail` của tin không được LLM trả lời ghi lý do, VD `"OFF_TOPIC"`. Tin bình thường là `null` |
 | `DELETE /threads/:id` | Xóa lịch sử của 1 hội thoại. Hội thoại đang trả lời thì trả lỗi 409 |
 | `GET /graph` | Sơ đồ graph dạng Mermaid, dán vào https://mermaid.live để xem hình |
 | `GET /health` | Trả `{ "status": "ok" }` |
 
+- `/me`, `/query`, `/documents`, `/threads` cần cookie đăng nhập. Không có thì trả lỗi 401.
+- Mở, xóa hội thoại của user khác thì trả lỗi 404, giống như hội thoại không tồn tại. Hỏi tiếp trong hội thoại đó cũng trả lỗi 404.
+- Đổi số câu hỏi mỗi phút: sửa `MAX_QUESTIONS` trong `rate-limit.js`.
 - Lỗi `Không kết nối được Postgres` → bật container `postgres`, chờ vài giây rồi chạy lại.
 - Câu hỏi chạy quá 120 giây thì báo lỗi. Đổi giới hạn: đặt `RAG_TIMEOUT_MS` (mili giây) trước khi chạy server.
 - Xem cache: `docker exec enterprise-rag-redis-1 redis-cli --scan --pattern "rag:answer:*"`
 - Xóa hết cache: `docker exec enterprise-rag-redis-1 redis-cli FLUSHALL`
-- Thử bước LLM kiểm tra của semantic cache: `node 07-ai-security-bootcamp/06-enterprise-rag/cache.js`
+- Thử bước LLM kiểm tra của semantic cache: `node 07-ai-security-bootcamp/06-enterprise-rag/cache.js`. Có 26 câu, mỗi câu tốn 1 lần gọi `gpt-oss-120b`. Thêm `--ids 13,21` để chỉ chạy câu 13 và 21
 - Xem câu hỏi nào đã dùng lại câu trả lời của câu nào: tìm bước `pick_equivalent` trong log server.
 - Đổi model, prompt hoặc luật guardrail → tăng `ANSWER_VERSION` trong `cache.js`.
 - Xem trace: https://smith.langchain.com, project `enterprise-rag`. Không muốn gửi dữ liệu lên LangSmith → đặt `LANGSMITH_TRACING=false` trong `.env`.

@@ -48,7 +48,7 @@ const STEPS = {
       logInfo(
         messages.length === 0
           ? "Câu đầu tiên của hội thoại → được dùng cache"
-          : `Có ${messages.length} tin nhắn cũ (không tính tin không được LLM trả lời) → planner viết lại câu hỏi rồi mới tra cache`,
+          : `Có ${messages.length} tin nhắn cũ (không tính tin không được LLM trả lời) → không dùng cache`,
       ),
   },
   exact_cache: {
@@ -91,20 +91,10 @@ const STEPS = {
   },
   planner: {
     title: "LLM phân loại câu hỏi và viết lại để tìm tài liệu",
-    print: ({
-      intent,
-      standaloneQuestion,
-      searchQuery,
-      compareQueries,
-    }) => {
-      logBlock("JSON planner trả về", {
-        intent,
-        standaloneQuestion,
-        searchQuery,
-        compareQueries,
-      });
+    print: ({ intent, searchQuery, compareQueries }) => {
+      logBlock("JSON planner trả về", { intent, searchQuery, compareQueries });
       const next = {
-        technical: "→ tra cache (từ câu thứ 2) rồi tới retriever",
+        technical: "→ tới retriever",
         conversational:
           "→ bỏ qua retriever, đi thẳng tới responder. Câu đầu tiên thì từ chối",
         out_of_scope: "→ từ chối",
@@ -158,6 +148,17 @@ const STEPS = {
       }
       // In nguyên văn, trước khi normalizeCitations sửa citation. VD còn thấy "【1†L9-L13】" nếu LLM viết sai dạng.
       logBlock("Câu trả lời LLM viết", answer.text);
+    },
+  },
+  output_guardrail: {
+    title: "kiểm tra câu trả lời trước khi gửi cho user",
+    print: ({ passed, category, reason }) => {
+      logInfo(
+        passed
+          ? "SAFE → gửi cho user"
+          : `${category} → thay bằng câu soạn sẵn, không lưu câu trả lời này`,
+      );
+      logInfo(`Lý do: ${reason}`);
     },
   },
   sources: {

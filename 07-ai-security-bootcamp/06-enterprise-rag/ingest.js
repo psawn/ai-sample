@@ -21,7 +21,8 @@
 // Luồng xử lý:
 //   1. ensureCollection: tạo collection nếu chưa có.
 //   2. syncAll: ingest file mới và file đã sửa, xóa point của file đã bị xóa.
-//   3. watchFolders (chỉ khi có --watch): thư mục có thay đổi thì tự xử lý.
+//   Có --watch thì chạy watchFolders thay cho bước 2: bắt đầu theo dõi thư mục, chạy syncAll,
+//   rồi xử lý các file thay đổi từ lúc bắt đầu theo dõi.
 // Mỗi file đi qua ingestFile: chuyển sang Markdown, cắt thành chunk, embed, rồi lưu vào Qdrant.
 //
 // Chạy từ gốc repo (cần Qdrant, docling, Ollama đang chạy):
@@ -40,7 +41,7 @@ const path = require("path");
 const { RecursiveCharacterTextSplitter } = require("@langchain/textsplitters");
 const chokidar = require("chokidar");
 
-const { qdrant, embeddings } = require("./clients");
+const { qdrant, ingestEmbeddings } = require("./clients");
 const config = require("./config");
 
 // Số chunk trong 1 request embed gửi Ollama, và trong 1 request upsert gửi Qdrant.
@@ -91,19 +92,16 @@ function chunkId(source, index) {
  * Dùng Markdown vì giữ được cấu trúc tài liệu:
  * - Còn heading thì splitter cắt được ở chỗ hết 1 mục.
  * - Còn hàng, cột của bảng thì LLM biết số nào thuộc cột nào.
+ * content là Buffer chứa nội dung file.
  */
-async function toMarkdown(filePath) {
+async function toMarkdown(filePath, content) {
   const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".txt" || ext === ".md") return fs.readFileSync(filePath, "utf8");
+  if (ext === ".txt" || ext === ".md") return content.toString("utf8");
 
   // Dùng API bất đồng bộ: gửi file để nhận task_id. Hỏi trạng thái mỗi 2 giây tới khi xong, rồi lấy kết quả.
   // API đồng bộ chỉ chờ 120 giây, nên PDF lớn bị lỗi 504.
   const form = new FormData();
-  form.append(
-    "files",
-    new Blob([fs.readFileSync(filePath)]),
-    path.basename(filePath),
-  );
+  form.append("files", new Blob([content]), path.basename(filePath));
   form.append("to_formats", "md");
   // "fast" đọc bảng kém chính xác hơn "accurate" nhưng nhanh hơn. Máy chỉ có CPU nên chọn "fast".
   form.append("table_mode", "fast");
@@ -185,14 +183,13 @@ async function deleteExtraPoints(source, chunkCount) {
 async function ingestFile(filePath, event) {
   const source = toSource(filePath);
   const sourceType = source.split("/")[0]; // "true_data/cronjobs.docx" → "true_data"
-  const hash = crypto
-    .createHash("sha256")
-    .update(fs.readFileSync(filePath))
-    .digest("hex");
+  // Chỉ đọc file 1 lần. Đọc 2 lần thì file có thể bị sửa ở giữa, và hash không khớp với nội dung đã ingest.
+  const content = fs.readFileSync(filePath);
+  const hash = crypto.createHash("sha256").update(content).digest("hex");
   if (manifest[source]?.hash === hash) return;
 
   const startedAt = Date.now();
-  const markdown = await toMarkdown(filePath);
+  const markdown = await toMarkdown(filePath, content);
   const chunks = (await splitter.splitText(markdown)).filter((chunk) =>
     chunk.trim(),
   );
@@ -213,7 +210,7 @@ async function ingestFile(filePath, event) {
   const vectors = [];
   for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
     const batch = chunks.slice(start, start + BATCH_SIZE);
-    vectors.push(...(await embeddings.embedDocuments(batch)));
+    vectors.push(...(await ingestEmbeddings.embedDocuments(batch)));
   }
 
   // Không đặt hash rỗng thì có thể sót lỗi. VD upsert bản mới bị lỗi, rồi user khôi phục file về bản cũ:
@@ -273,6 +270,15 @@ async function safeIngest(filePath, event) {
   }
 }
 
+/** Gọi removeFile. Bị lỗi thì in log rồi làm tiếp file sau. */
+async function safeRemove(source) {
+  try {
+    await removeFile(source);
+  } catch (error) {
+    console.error(`event=unlink file=${source} → LỖI: ${error.message}`);
+  }
+}
+
 // ===== 3. ĐỒNG BỘ THƯ MỤC VỚI MANIFEST =====
 
 /**
@@ -291,7 +297,7 @@ async function syncAll() {
 
   const current = new Set(files.map(toSource));
   for (const source of Object.keys(manifest)) {
-    if (!current.has(source)) await removeFile(source);
+    if (!current.has(source)) await safeRemove(source);
   }
   console.log(
     `Đồng bộ xong. Manifest có ${Object.keys(manifest).length} file.`,
@@ -300,35 +306,35 @@ async function syncAll() {
 
 // ===== 4. THEO DÕI THƯ MỤC =====
 
-/** Theo dõi data/true_data và data/noisy_data: thêm hoặc sửa file thì ingest, xóa file thì gọi removeFile. */
-function watchFolders() {
+/**
+ * Theo dõi data/true_data và data/noisy_data: thêm hoặc sửa file thì ingest, xóa file thì gọi removeFile.
+ * Theo dõi trước rồi mới gọi syncAll, vì syncAll có thể chạy hàng giờ.
+ * Làm ngược lại thì file được upload trong lúc syncAll chạy sẽ bị bỏ sót.
+ */
+async function watchFolders() {
   // enqueue nối việc mới vào sau việc trước, nên mỗi lúc chỉ xử lý 1 file.
   // Không có enqueue thì copy 5 file vào cùng lúc, docling phải chạy cả 5 file và file nào cũng chậm.
   let queue = Promise.resolve();
   const enqueue = (task) => (queue = queue.then(task));
 
-  chokidar
+  const watcher = chokidar
     .watch(config.SOURCE_DIRS, {
-      // Mặc định chokidar báo "add" cho cả file có sẵn. syncAll đã xử lý các file đó, nên tắt đi.
+      // Mặc định chokidar báo "add" cho cả file có sẵn. syncAll xử lý các file đó, nên tắt đi.
       ignoreInitial: true,
       // Chờ kích thước file đứng yên 2 giây mới báo event. Không chờ thì docling nhận file mới copy được một nửa.
       awaitWriteFinish: { stabilityThreshold: 2000, pollInterval: 100 },
     })
     .on("add", (filePath) => enqueue(() => safeIngest(filePath, "add")))
     .on("change", (filePath) => enqueue(() => safeIngest(filePath, "change")))
-    .on("unlink", (filePath) =>
-      enqueue(() =>
-        removeFile(toSource(filePath)).catch((error) => {
-          console.error(
-            `event=unlink file=${toSource(filePath)} → LỖI: ${error.message}`,
-          );
-        }),
-      ),
-    );
+    .on("unlink", (filePath) => enqueue(() => safeRemove(toSource(filePath))));
 
+  // ready: chokidar đã ghi nhận xong các file có sẵn. Từ lúc này, mọi thay đổi đều có event.
+  await new Promise((resolve) => watcher.once("ready", resolve));
+  await enqueue(syncAll);
   console.log(
     "Đang theo dõi data/true_data và data/noisy_data. Ctrl+C để dừng.",
   );
+  return watcher;
 }
 
 // ===== 5. COLLECTION =====
@@ -340,6 +346,12 @@ async function ensureCollection(wipe) {
     console.log(`Đã xóa collection ${config.COLLECTION}`);
   }
   if ((await qdrant.collectionExists(config.COLLECTION)).exists) return;
+
+  // Collection mới thì trống, nhưng manifest có thể còn file của lần trước.
+  // Không xóa manifest thì syncAll tưởng mọi file đã ingest và bỏ qua hết. Khi đó Qdrant vẫn trống.
+  // Phải xóa trước khi tạo collection. Xóa sau thì bước tạo index lỗi là manifest cũ còn nguyên.
+  manifest = {};
+  saveManifest();
 
   // size phải bằng số chiều vector của model embedding. Lệch thì upsert báo lỗi.
   // Cosine: so 2 vector theo góc. Góc càng nhỏ thì câu hỏi và chunk càng gần chủ đề.
@@ -354,10 +366,6 @@ async function ensureCollection(wipe) {
       wait: true,
     });
   }
-  // Collection mới thì trống, nhưng manifest có thể còn file của lần trước.
-  // Không xóa manifest thì syncAll tưởng mọi file đã ingest và bỏ qua hết. Khi đó Qdrant vẫn trống.
-  manifest = {};
-  saveManifest();
   console.log(
     `Đã tạo collection ${config.COLLECTION} (${config.EMBEDDING_DIM} chiều)`,
   );
@@ -365,8 +373,8 @@ async function ensureCollection(wipe) {
 
 async function main() {
   await ensureCollection(process.argv.includes("--wipe"));
-  await syncAll();
-  if (process.argv.includes("--watch")) watchFolders();
+  if (process.argv.includes("--watch")) await watchFolders();
+  else await syncAll();
 }
 
 if (require.main === module) {
@@ -376,4 +384,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { ensureCollection, ingestFile };
+module.exports = { ensureCollection, ingestFile, watchFolders };

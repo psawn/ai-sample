@@ -53,7 +53,7 @@
 // --ids: id của câu trong golden (1–15), cách nhau bằng dấu phẩy, không có dấu cách. VD --ids 2,5,9.
 //   Golden có 5 chủ đề, mỗi chủ đề 3 câu liền nhau: câu 1–3, câu 4–6...
 // Cần Qdrant (đã ingest), Postgres, Bifrost, Ollama và data/golden_dataset.json (README, mục "Chuẩn bị").
-// Ngoài judge, mỗi câu thường gọi thêm 2 LLM của app là planner và responder. Không có retrieved chunk thì chỉ gọi planner.
+// Ngoài judge, mỗi câu thường gọi LLM của app thêm 3 lần: planner, responder và output guardrail. Không có retrieved chunk thì chỉ gọi planner.
 // Groq báo vượt giới hạn mỗi phút thì app tự gọi lại, nên số lần gọi có thể nhiều hơn.
 // =======================================================================
 
@@ -230,11 +230,10 @@ const EVALUATE_OPTIONS = {
  * VD responder đọc 5 chunk nhưng chỉ ghi [2], thì ask() chỉ trả chunk 2.
  * Khi đó ý lấy từ 4 chunk còn lại mà responder quên ghi citation sẽ bị trừ điểm oan.
  *
- * Câu hỏi không qua guardrail và cache, nên điểm chỉ phản ánh graph:
- * - Guardrail nằm ở server.js, không nằm trong graph.
- * - Câu đầu tiên của thread thì graph không tra cache.
+ * Câu hỏi không qua guardrail và cache, vì cả 2 nằm ở server.js. Điểm chỉ phản ánh graph.
+ * Output guardrail nằm trong graph nên vẫn chạy. Câu trả lời bị chặn thì judge chấm câu soạn sẵn, và điểm sẽ thấp.
  *
- * @returns {Promise<{answer: string, intent: string, standaloneQuestion: string, searchQuery: string, compareQueries: string[], documents: object[]}>}
+ * @returns {Promise<{answer: string, intent: string, searchQuery: string, compareQueries: string[], documents: object[]}>}
  * - searchQuery: câu planner viết để tìm chunk. Tìm sai chunk thì xem câu này có thiếu từ khóa nào của câu hỏi không, VD "job-wq-2".
  */
 async function runGraph(sample) {
@@ -247,7 +246,6 @@ async function runGraph(sample) {
     return {
       answer: state.messages.at(-1).text,
       intent: state.intent,
-      standaloneQuestion: state.standaloneQuestion,
       searchQuery: state.searchQuery,
       compareQueries: state.compareQueries,
       documents: state.documents,
@@ -401,7 +399,6 @@ async function main() {
         reference: sample.reference,
         answer: run.answer,
         intent: run.intent,
-        standaloneQuestion: run.standaloneQuestion,
         searchQuery: run.searchQuery,
         compareQueries: run.compareQueries,
         chunks,

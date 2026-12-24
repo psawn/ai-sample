@@ -89,7 +89,6 @@ function printResult(result) {
   console.log(`\n===== Câu ${result.id}: ${result.question}`);
   const plan = {
     intent: result.intent,
-    standaloneQuestion: result.standaloneQuestion,
     searchQuery: result.searchQuery,
     compareQueries: result.compareQueries,
   };

@@ -100,7 +100,7 @@
       {
         "id": "rule-gpt-oss-20b",
         "name": "groq-gemini-cloudflare-20b",
-        "description": "Dùng cho guardrail và planner. Gọi Groq trước. Groq lỗi thì gọi Gemini. Gemini cũng lỗi thì gọi Cloudflare.",
+        "description": "Dùng cho planner và output guardrail. Gọi Groq trước. Groq lỗi thì gọi Gemini. Gemini cũng lỗi thì gọi Cloudflare.",
         "enabled": true,
         "cel_expression": "provider == \"groq\" && model == \"openai/gpt-oss-20b\"",
         "targets": [{ "weight": 1 }],
@@ -115,7 +115,7 @@
       {
         "id": "rule-gpt-oss-120b",
         "name": "groq-gemini-cloudflare-120b",
-        "description": "Dùng cho semantic cache và responder. Gọi Groq trước. Groq lỗi thì gọi Gemini. Gemini cũng lỗi thì gọi Cloudflare.",
+        "description": "Dùng cho guardrail, semantic cache và responder. Gọi Groq trước. Groq lỗi thì gọi Gemini. Gemini cũng lỗi thì gọi Cloudflare.",
         "enabled": true,
         "cel_expression": "provider == \"groq\" && model == \"openai/gpt-oss-120b\"",
         "targets": [{ "weight": 1 }],
