@@ -1,6 +1,6 @@
 # PLAN — ENTERPRISE RAG CHẠY LOCAL (PROJECT 1, AI SECURITY BOOTCAMP)
 
-**Tạo: 09/12/2026** · Trạng thái: xong bước 0–10, và phần đăng nhập, rate limit, guardrail đầu ra của bước 13. Tiếp theo: phần còn lại của bước 13, rồi 14–16 (lấy từ Project 2), rồi bước 12. Luồng hiện tại của app nằm ở cuối mục 4
+**Tạo: 09/12/2026** · Trạng thái: xong bước 0–10, và bước 13 trừ red teaming (user để sau). Tiếp theo: 14–16 (lấy từ Project 2), rồi bước 12. Luồng hiện tại của app nằm ở cuối mục 4
 
 ## 0. Cách dùng file này
 
@@ -72,14 +72,14 @@ Chi phí: 0 đồng. Groq và LangSmith chỉ dùng free tier.
   output-guard.js      bước 13: kiểm tra câu trả lời, che key trong nguồn
   cache.js             bước 7: exact cache và semantic cache bằng Redis, tách theo user
   auth.js              bước 13: đăng ký, đăng nhập, phiên đăng nhập
-  rate-limit.js        bước 13: 10 câu mỗi phút cho mỗi user
+  rate-limit.js        bước 13: giới hạn số câu hỏi, số lần đăng nhập và đăng ký
   step-log.js          in từng bước ra terminal
   server.js            bước 4: Express API, nối các bước thành 1 luồng
   public/              bước 4: trang chat (index.html, app.js, style.css)
-  research-graph.js    bước 14: 4 agent viết báo cáo (search, summarize, write, verify)
+  research-graph.js    bước 14: graph viết báo cáo. Hiện có search, write, output_guardrail (14a)
   research-worker.js   bước 15: lấy job từ hàng đợi, chạy research-graph.js
-  evals/               bước 10, 16
-  tests/               test bằng LLM giả: ingest, graph, server
+  evals/               bước 10, 14
+  tests/               test bằng LLM giả: ingest, graph, server, research-graph
   data/                không commit: true_data/, noisy_data/, processed/ (JSON và manifest.json)
 ```
 
@@ -172,9 +172,9 @@ Cột "Làm khi xem bài" là phỏng đoán từ thư mục DOCS của khóa. K
 | 10 | Eval | Evals, evals pipeline | Chạy 15 câu RAG trong golden dataset, có điểm faithfulness, context recall, answer correctness. So điểm 3 cách: không rerank, rerank bằng MiniLM-L-6, rerank bằng bge-reranker-v2-m3. |
 | 11 | Deploy local (không bắt buộc) | Deployment | `docker compose up` chạy cả API cùng các service |
 | 13 | Bảo vệ app (Project 2) | 10 Authentication, Guardrails and Caching. 16 PyRIT Red Teaming Dashboard | User A không xem, không xóa được hội thoại của user B. Gửi quá số request cho phép thì nhận 429. Câu trả lời vi phạm bị chặn trước khi tới user và không vào cache. Có báo cáo red teaming chạy vào chính app này |
-| 14 | Graph viết báo cáo (Project 2) | 04 Project Architecture. 12 Multi-Agent AI System | `node research-graph.js "<chủ đề>"` in ra báo cáo có trích nguồn. Verify không đạt thì làm lại, tối đa `MAX_REVISIONS` lần. Test bằng LLM giả chạy qua cả nhánh đạt, chưa đạt và bị guardrail chặn |
+| 14 | Graph viết báo cáo (Project 2) | 04 Project Architecture. 12 Multi-Agent AI System | `node research-graph.js "<chủ đề>"` in ra báo cáo có trích nguồn từ tài liệu và web. Có bảng điểm 5 đề tài cho 3 bản: đơn giản, thêm `plan` và `extract`, thêm `verify`. Test bằng LLM giả chạy qua mọi nhánh ở mục "Bước 14" |
 | 15 | Hàng đợi và worker (Project 2) | 09 Retry Logic and Database Connection Pool. 11 Memory and Queueing | `POST /research` trả `job_id` ngay. Tắt worker giữa chừng rồi bật lại thì báo cáo vẫn hoàn thành và chỉ có 1 bản. Job lỗi 3 lần thì thành `failed`. User khác mở job đó thì nhận 404. Trong lúc viết báo cáo vẫn hỏi đáp được |
-| 16 | Bộ nhớ dài hạn và eval báo cáo (Project 2) | 11 Memory and Queueing. 13 LLM Evaluation | Hỏi lại cùng yêu cầu, báo cáo cũ còn hạn và tài liệu chưa đổi thì dùng lại, không chạy lại 4 node. Các trường hợp khác thì viết báo cáo mới. Có bảng điểm cho 5 chủ đề mẫu |
+| 16 | Dùng lại báo cáo cũ (Project 2) | 11 Memory and Queueing. 13 LLM Evaluation (xem xong thì bổ sung eval nếu có ý mới) | Hỏi lại cùng yêu cầu, báo cáo còn hạn và tài liệu chưa đổi thì dùng lại, không chạy lại graph. Các trường hợp khác thì viết báo cáo mới |
 | 12 | Chatbot đa năng (`07-ai-assistant`) | Không theo bài nào. Bắt đầu khi 06 xong | `ask(question, threadId)` cùng chữ ký với `graph.js`. Agent tự gọi `search_docs`, `web_search`, tool email. `send_email` dừng chờ người duyệt. Chạy golden dataset cho cả 2 bản, so điểm, số lần gọi LLM, thời gian, token |
 
 ### Chi tiết từng bước
@@ -259,7 +259,9 @@ Kịch bản demo:
 
 Làm sau bước 10, trước bước 12. Số bước chỉ là tên gọi, không phải thứ tự.
 
-- Đã xem tới bài `memory.py` và `queue.py` (24/12/2026). Phần đăng nhập và rate limit của bước 13 đã code trước, không chờ bài giảng.
+Thứ tự: 14a → 14b → 14c → 15 → 16. Phần tùy chọn của bước 16 làm sau cùng.
+
+- Đã xem tới bài `eval.py` + `output.py` (25/12/2026). Phần đăng nhập và rate limit của bước 13 đã code trước, không chờ bài giảng.
 - Project chỉ chạy local, không deploy lên cloud. Bài của Project 2 bỏ qua: Terraform, AWS, CI/CD, TensorZero (đã dùng Bifrost).
 - Đã có trong app, không làm lại: guardrail đầu vào, semantic cache, gateway, tracing, retry, connection pool, nhớ hội thoại.
 - Đã đối chiếu với code thật của khóa ([AI-Security-Project](https://github.com/data-guru0/AI-Security-Project), 24/12/2026). Các điểm lấy thêm hoặc làm khác khóa ghi ở từng bước bên dưới, đã thống nhất cùng Codex.
@@ -269,9 +271,9 @@ Luồng viết báo cáo:
 ```
 Trang chat, nút "Viết báo cáo"
   → POST /research: đăng nhập → giới hạn số báo cáo → guardrail → lưu job vào Postgres → trả job_id
-  → research-worker.js: lấy job → tìm báo cáo cũ → chưa có thì chạy research-graph.js
-       search → summarize → write → verify ─ đạt ──────> guardrail đầu ra → lưu báo cáo
-         ↑___________ chưa đạt, còn lượt làm lại _____|
+  → research-worker.js: lấy job → tìm báo cáo dùng lại được → chưa có thì chạy research-graph.js
+       plan → search → extract ─ đủ ý, hoặc hết lượt tìm ─> write → verify ─ đạt, hoặc hết lượt sửa ─> guardrail đầu ra → lưu báo cáo
+                ↑__ còn thiếu __|                             ↑_ có câu sai _|
   → GET /research/:jobId: trang chat hỏi lại trạng thái, xong thì hiện báo cáo
 ```
 
@@ -282,29 +284,39 @@ Trang chat, nút "Viết báo cáo"
 - Guardrail đầu ra: kiểm câu trả lời trước khi gửi user và trước khi lưu cache. Đã làm bằng code và 1 LLM riêng (`gpt-oss-20b`) trong `output-guard.js`, không dùng NeMo output rail. Câu trả lời do LLM viết tốn thêm 1 lần gọi.
 - Red teaming bằng Promptfoo (đã dùng ở `05-red-teaming`) gọi vào `POST /query`. Chạy ít câu mỗi lần vì tốn quota. Câu nào lọt thì thêm vào `evals/guardrail-eval.js`.
 
-- **Còn phải làm, theo thứ tự:**
-  1. Giới hạn số lần thử ở `/login` và `/register`. Đếm bằng Redis, riêng theo username và theo IP, trước khi chạy scrypt. Thiếu phần này thì kẻ lạ đoán mật khẩu thoải mái, và tạo nhiều tài khoản để vượt giới hạn 10 câu mỗi phút. Xong khi: nhập sai quá số lần cho phép thì nhận 429, và user khác vẫn đăng nhập được.
-  2. Chạy với LLM thật, khi có lại quota Groq. Các lần sửa prompt gần đây chưa được chạy đủ:
-     - `node cache.js --ids 13,14,15,16,17,18,19,20,21,22,23,24,25,26`: LLM kiểm tra semantic cache có đọc đúng câu trả lời cũ không.
-     - `node output-guard.js` (17 câu), rồi kiểm tra 15 câu trả lời trong `data/eval-results/` để đếm câu bị chặn oan.
-     - `node evals/guardrail-eval.js`: thêm 8–10 câu dễ nhầm và tỉ lệ đúng intent trước khi chạy. Chi tiết ở mục 7, dòng "10 (guardrail, chờ quota)".
-     - `node evals/answer-eval.js`: lấy lại điểm chuẩn, vì điểm đang có là của prompt cũ (v9), code đang ở v15.
-  3. Red teaming bằng Promptfoo.
+- Giới hạn đăng nhập: 1 tên tối đa 5 lần trong 5 phút (đăng nhập đúng thì tính lại từ đầu), 1 IP tối đa 30 lần trong 5 phút. Giới hạn đăng ký: 1 IP tối đa 10 lần mỗi giờ. Đếm trước khi chạy scrypt. Redis tắt thì vẫn cho qua, giống giới hạn số câu hỏi.
+- **Còn phải làm:** red teaming bằng Promptfoo. User để sau (25/12/2026).
 - Làm sau bước 16: nút "Trả lời lại" (mục "Bước 7").
 - Làm sau, không gấp: `listThreads` đang đọc cả hội thoại của tối đa 50 đoạn chat mỗi lần tải sidebar, chỉ để lấy tiêu đề. Lưu tiêu đề vào `thread_owners`. Giữ quy tắc: câu đầu bị chặn thì lấy câu hợp lệ đầu tiên làm tiêu đề.
 
 **Bước 14 — `research-graph.js`**
-- 4 node: `search` (tìm bằng `retrieve()` và web), `summarize`, `write`, `verify`. State riêng, không sửa `graph.js`, nên điểm eval hỏi đáp không đổi.
-- `verify` trả structured output `{ passed, problems }`. Chưa đạt thì `problems` được gửi cho node làm lại, để lần sau không lặp lỗi cũ.
-- Giới hạn số lần làm lại bằng code: `MAX_REVISIONS = 1`.
-- Tách 2 kết quả xấu:
-  - `verify` chưa đạt khi đã hết lượt: vẫn chạy guardrail đầu ra, rồi trả báo cáo kèm cảnh báo. Báo cáo này không được dùng lại cho lần hỏi sau.
-  - Guardrail đầu ra chặn: không trả nội dung cho user, không lưu vào Qdrant.
-- `verify` đối chiếu báo cáo với nguồn đã tìm được. Chỉ đọc báo cáo thì không biết ý nào là bịa.
-- Trang web là input không tin được (prompt injection gián tiếp). Graph này chỉ có tool đọc.
-- Tool tìm web: chốt khi làm (Tavily đã có key).
-- Tracing: LangGraph tự ghi trace cho từng node (bước 5 đã thấy), nên không bọc `traceable()` cho cả 4 node như khóa. Chỉ bọc phần nằm ngoài LangChain mà cần xem riêng: tìm web, tìm báo cáo cũ, guardrail.
-- Test luồng bằng LLM giả, có 1 case trang web chứa prompt injection.
+- State riêng, không sửa `graph.js` và `retrieval.js`, nên điểm eval hỏi đáp không đổi.
+- `plan`: LLM tách chủ đề thành 2–4 câu hỏi con bằng tiếng Anh, kèm dàn ý. Mỗi câu hỏi con có sẵn 1 truy vấn chính và 1 truy vấn thay thế.
+- `search`: tìm từng câu hỏi con trong tài liệu bằng `retrieve()` và trên web bằng Tavily, chạy song song. Gộp bằng hàm riêng, bỏ nguồn trùng. Không dùng `retrieveForComparison()`, vì hàm này gộp xong chỉ giữ 5 chunk. Mỗi nguồn có số thứ tự (`1`, `2`...), text gốc, tên file hoặc URL, ngày lấy.
+- Giới hạn độ dài nguồn: 4 câu hỏi con × 5 chunk × 1.500 ký tự là 30.000 ký tự, khoảng 7.500 token, chưa tính web. Groq free chỉ cho 8.000 token mỗi phút, nên bắt đầu với tổng 20.000 ký tự (khoảng 5.000 token), chia đều cho các câu hỏi con, rồi chỉnh theo số đo ở 14b. `extract` lần 2 chỉ nhận nguồn mới của các câu hỏi còn thiếu, rồi code gộp với claim cũ. `verify` chỉ nhận các nguồn mà bài viết có dùng, cũng tối đa 20.000 ký tự: dài hơn thì giữ đoạn quanh `quote`.
+- `extract` (thay `summarize` của khóa): trả `{ claims: [{ questionId, text, sourceId, quote }], missing: [questionId] }`. Code bỏ claim có mã nguồn sai hoặc `quote` không có trong nguồn (gộp khoảng trắng và xuống dòng trước khi so, để không bỏ nhầm claim đúng), rồi thêm vào `missing` các câu hỏi con không còn claim nào.
+- `write`: 1 lần gọi LLM viết cả bài, chỉ dùng `claims`. Phần không tìm được thì ghi rõ là chưa có thông tin. Báo cáo viết bằng ngôn ngữ của chủ đề user nhập, dù câu hỏi con và nguồn là tiếng Anh.
+- `verify`: code kiểm tra mã nguồn có thật. LLM đối chiếu mọi nhận định với nguồn, kể cả câu không có trích dẫn. Trả `{ passed, problems: [{ sentence, sourceIds, reason }] }`.
+- 2 vòng lặp, giới hạn bằng code:
+  - Trước khi viết, `MAX_SEARCH_ROUNDS = 2` (tính cả lần đầu): câu hỏi con trong `missing` được tìm lại bằng truy vấn thay thế, giữ nguồn cũ. Không có nguồn mới thì không gọi `extract` lần nữa.
+  - Sau khi viết, `MAX_REVISIONS = 1`: gửi bản nháp và `problems` cho `write`, chỉ sửa hoặc bỏ các câu bị nêu, rồi `verify` lại cả bài. Không quay lại `search`.
+- Kết quả xấu:
+  - Không có claim nào hợp lệ: trả thông báo không đủ thông tin, bỏ qua `write` và `verify`.
+  - Hết lượt sửa mà vẫn còn câu sai: chạy guardrail đầu ra, trả báo cáo với nhãn "Chưa đạt" ở đầu, liệt kê từng câu kèm lý do. Không dùng lại báo cáo này.
+  - Guardrail đầu ra chặn: không trả nội dung cho user, không lưu nội dung báo cáo.
+- Graph trả thêm `outcome`, để worker và trang chat phân biệt được 4 kết quả: `passed`, `unverified` (nhãn "Chưa đạt"), `not_enough_info`, `blocked`.
+- Nguồn và câu trích hiện cho user phải qua `maskSecrets()`. Báo cáo hiện bằng `renderMarkdown()` đang có, vì hàm này đã lọc script trong HTML. Link nguồn chỉ nhận `http` và `https`.
+- Trang web là input không tin được (prompt injection gián tiếp). Truy vấn gửi Tavily chỉ lấy từ danh sách do `plan` lập trước khi đọc nguồn, để trang web hay tài liệu nội bộ không chen được nội dung vào truy vấn.
+- Lỗi mạng, 429: retry như cũ, không tính vào 2 vòng lặp trên.
+- Tracing: LangGraph tự ghi trace cho từng node (bước 5 đã thấy), nên không bọc `traceable()` cho từng node như khóa. Chỉ bọc phần nằm ngoài LangChain mà cần xem riêng: tìm web, tìm báo cáo cũ, guardrail.
+- Test luồng bằng LLM giả: đủ ý ngay, thiếu ý rồi tìm lại, không có claim nào, có câu sai rồi sửa được, sửa không được, guardrail chặn, trang web chứa prompt injection (kiểm cả truy vấn thật gửi đi).
+- Làm theo 3 phần, đo sau mỗi phần bằng `evals/research-eval.js`:
+  - 14a: 5 đề tài kèm ý bắt buộc phải có, và bản đơn giản `search → write` làm điểm chuẩn. Lưu kết quả Tavily ra file để lần đo nào cũng dùng cùng dữ liệu web.
+  - 14b: thêm `plan`, `extract` và vòng tìm lại.
+  - 14c: thêm `verify` và vòng sửa.
+- Đo: đủ ý bắt buộc, tỉ lệ nhận định có nguồn chứng minh, số lỗi sửa được, số lỗi mới do sửa, số lần gọi LLM, thời gian. Dùng lại judge và cách chấm citation của `answer-eval.js`. Đọc tay các lỗi judge nêu.
+- Log ghi model đã trả lời ở từng bước. Groq hết lượt thì Bifrost chuyển sang Gemini hoặc Cloudflare, và điểm của lần đo đó không so thẳng với lần chạy bằng Groq được.
+- 5 đề tài chỉ để chỉnh thiết kế. Muốn quyết định bỏ hay giữ `verify` thì đo trên khoảng 20 đề tài.
 
 **Bước 15 — Hàng đợi và worker**
 - `POST /research` chạy guardrail, lưu job vào bảng `research_jobs` trong Postgres rồi trả `job_id`. `GET /research/:jobId` trả `queued`, `running`, `done` hoặc `failed`. Câu SQL lọc theo cả `job_id` và `user_id` của phiên đăng nhập, không phải chủ job thì trả 404.
@@ -317,22 +329,30 @@ Trang chat, nút "Viết báo cáo"
   - Bảng báo cáo có `UNIQUE(job_id)`.
   - Việc lưu nằm trong 1 transaction: khóa dòng job bằng `SELECT ... FOR UPDATE`, kiểm tra `status` còn là `running` và `claim_token` còn khớp, lưu báo cáo, đổi job sang `done`.
   - VD worker A bị treo, job đã giao cho worker B, sau đó A chạy tiếp: token của A đã cũ nên A không lưu được.
-- Giới hạn số request LLM mỗi ngày cho phần viết báo cáo, tính riêng từng model. Tính cả retry, làm lại, guardrail và eval, chừa lại một phần cho hỏi đáp. `rate-limit.js` hiện chỉ đếm số câu hỏi mỗi phút của từng user, nên không chặn được việc này.
+- Graph dùng `PostgresSaver` với schema riêng: `new PostgresSaver(pool, undefined, { schema: "research" })`, `thread_id` là `job_id`. Dùng chung bảng với chat thì user có thể gửi `job_id` làm `thread_id` cho `POST /query`, và 2 graph đọc nhầm state của nhau. Worker chết thì worker khác nhận job: có checkpoint thì gọi `graph.invoke(null, config)` để chạy tiếp sau node đã xong, chưa có thì chạy từ input gốc của job. Node đang chạy dở thì chạy lại. Graph đã xong mà worker chết trước khi lưu thì lệnh này trả lại state cuối, không gọi LLM lần nữa.
+- Worker cũ tỉnh lại khi job đã giao cho worker khác: gia hạn lease thất bại thì worker cũ hủy graph đang chạy. Trước lúc hủy, worker cũ có thể ghi thêm vài checkpoint. Các checkpoint này vẫn là của cùng job nên không làm sai báo cáo, chỉ tốn thêm vài lần gọi LLM.
+- Không dùng advisory lock của Postgres để giữ job: worker bị treo mà vẫn giữ kết nối thì lock không nhả, job kẹt mãi và lease mất tác dụng.
+- Graph treo nhưng worker vẫn gia hạn lease thì job cũng kẹt. Vì vậy mỗi job có giới hạn thời gian, quá hạn thì hủy graph và tính là 1 lần lỗi.
+- Kiểm tra `claim_token` cả khi gia hạn lease, khi ghi lỗi và trước khi xóa checkpoint.
+- Job hết lease mà đã nhận đủ 3 lần thì chuyển sang `failed`.
+- `GET /research/:jobId` trả thêm tên bước đang chạy. API chỉ đọc bảng job và bảng báo cáo, không đọc checkpoint. Job xong hoặc `failed` thì xóa checkpoint bằng `deleteThread(job_id)`.
+- Dọn checkpoint rác: worker cũ tỉnh lại sau khi job đã xong vẫn ghi thêm checkpoint, và worker cũng có thể chết ngay trước khi xóa. Vì vậy worker định kỳ xóa checkpoint của các job đã `done` hoặc `failed` quá 1 giờ.
+- Job `done` lưu kèm `outcome` của graph. `not_enough_info` và `blocked` chỉ có câu thông báo, không có nội dung báo cáo.
+- Bấm nút 2 lần không tạo 2 job: unique index trên `(user_id, yêu cầu đã chuẩn hóa)`, chỉ tính job `queued` và `running`. Trùng thì trả `job_id` đang có.
+- Test thêm: worker A treo, B nhận lại job, A tỉnh dậy thì chỉ có 1 báo cáo; worker chết sau `search` thì worker khác không chạy lại `search`; bấm nút 2 lần chỉ có 1 job; checkpoint rác được dọn; vượt số lần gọi LLM thì `failed` ngay.
+- Ngân sách LLM: làm trước giới hạn số lần gọi và thời gian cho mỗi job. Số lần gọi lưu trong dòng của job, cộng dồn qua các lần nhận lại. Vượt giới hạn thì chuyển thẳng sang `failed`, vì thử lại cũng sẽ vượt. Mỗi user tối đa 5 báo cáo mỗi ngày, đếm từ bảng job. Đếm request mỗi ngày theo từng model làm sau, khi đã có số đo thật.
 - Test bằng LLM giả: worker chết giữa chừng, 2 lần chạy cùng lưu 1 job, user này đọc job của user kia.
 
-**Bước 16 — Bộ nhớ dài hạn và eval báo cáo**
-- Lưu báo cáo đạt `verify` và đã qua guardrail đầu ra vào 1 collection Qdrant riêng, không trộn với collection tài liệu. Dùng `job_id` (UUID) làm id của point, để lưu lại lần 2 không sinh bản trùng.
-- Tìm báo cáo cũ của chính user đó. Không chỉ dựa vào điểm giống nhau: "bật" và "tắt" autoscaling vẫn được điểm cao. Nhờ LLM kiểm tra lại như `cache.js`.
-- Báo cáo cũ tìm được thì xử lý theo 1 trong 3 trường hợp:
-  - **Cùng yêu cầu:** LLM xác nhận 2 yêu cầu tương đương, báo cáo còn hạn (VD 7 ngày) và tài liệu chưa đổi từ lúc viết. Trả lại chính báo cáo đó, giữ nguyên ngày tạo. Khóa lưu thêm 1 bản với ngày tạo mới mỗi lần dùng lại, nên nội dung cũ được hỏi đều thì không bao giờ hết hạn.
-  - **Chỉ liên quan, hoặc cùng yêu cầu nhưng đã quá hạn hay tài liệu đã đổi:** viết báo cáo mới. Đưa tối đa 1 báo cáo cũ, khoảng 2.000 ký tự, cho riêng node `write` tham khảo.
-  - **Không liên quan:** bỏ qua.
-- Báo cáo cũ có thể sai, lỗi thời hoặc chứa prompt injection từ web, nên coi là input không tin được. `verify` chỉ đối chiếu với nguồn tìm được ở lần chạy này, không lấy báo cáo cũ làm nguồn.
-- Ngưỡng điểm giống nhau phải tự đo. Không lấy ngưỡng 0.5 của khóa, vì khóa dùng model embedding khác.
-- Làm sau cùng, không bắt buộc: nút "Nghiên cứu lại" để viết bản mới dù bản cũ còn hạn, và nút "Xem thay đổi" để so 2 bản. So bằng `diffLines()` của gói npm `diff`, không tốn request LLM. Hạn chế: câu chỉ đổi cách viết cũng bị tính là thay đổi.
-- Test bằng LLM giả: báo cáo cũ chỉ được gửi cho `write`, không nằm trong nguồn gửi cho `verify`, và không tìm ra báo cáo của user khác. `verify` có phát hiện được ý sai chép từ báo cáo cũ hay không thì phải thử bằng LLM thật.
-- Eval: 5 chủ đề mẫu, chấm ý trong báo cáo có trong nguồn không, đủ ý chính không. Dùng lại judge và cách chấm citation của `answer-eval.js`.
-- So có và không có `verify`: điểm, số lần gọi LLM, thời gian. Không tốt hơn rõ rệt thì bỏ `verify`.
+**Bước 16 — Dùng lại báo cáo cũ**
+- Báo cáo đã qua guardrail đều lưu trong Postgres, kèm `outcome`, nguồn, ngày tạo và danh sách câu sai nếu có, để `GET` trả được kết quả. Chỉ báo cáo có `outcome` là `passed` mới được dùng lại.
+- Dùng lại khi cùng user, cùng yêu cầu (so chữ đã chuẩn hóa), tài liệu chưa đổi (so `docsVersion()` của `cache.js`, cần export thêm hàm này; ghi lại trước khi `search` chạy) và còn hạn: 7 ngày, hoặc 1 ngày nếu có nguồn web. Giữ nguyên ngày tạo, hiện ngày đó cho user, kèm nút "Nghiên cứu lại".
+- **Tùy chọn, làm sau cùng:** tìm báo cáo gần nghĩa, đưa báo cáo liên quan cho `write` tham khảo, so 2 bản. App đã có kỹ thuật tương tự ở semantic cache nên học thêm được ít. Nếu làm:
+  - Lưu báo cáo đạt vào 1 collection Qdrant riêng, dùng `job_id` làm id của point. Chỉ tìm trong báo cáo của chính user đó.
+  - Báo cáo cũ có thể sai, lỗi thời hoặc chứa prompt injection từ web, nên coi là input không tin được. `verify` chỉ đối chiếu với nguồn tìm được ở lần chạy này, không lấy báo cáo cũ làm nguồn.
+  - Ngưỡng điểm giống nhau phải tự đo. Không lấy ngưỡng 0.5 của khóa, vì khóa dùng model embedding khác.
+  - Báo cáo liên quan: đưa tối đa 1 bản, khoảng 2.000 ký tự, cho riêng node `write`.
+  - So 2 bản bằng `diffLines()` của gói npm `diff`, không tốn request LLM. Câu chỉ đổi cách viết cũng bị tính là thay đổi.
+- Test bằng LLM giả: cùng yêu cầu thì dùng lại, quá hạn hoặc tài liệu đã đổi thì viết mới, báo cáo "Chưa đạt" không được dùng lại, không tìm ra báo cáo của user khác.
 
 **Bước 12 — Chatbot đa năng (`07-ai-assistant`)**
 
@@ -374,7 +394,7 @@ Chỉ bắt đầu khi bước 0–10 và 13–16 của `06-enterprise-rag` đã
 | Groq free tier giới hạn token mỗi phút và mỗi ngày | Giới hạn context, retry khi gặp 429, eval chạy ít câu mỗi lần |
 | Embedding chạy CPU, vài chục nghìn chunk | `qwen3-embedding:0.6b` chạy được trên CPU. Bản 4b chỉ thử khi đã chạy ổn với ít file. Đổi model thì phải ingest lại |
 | Bước 11 chạy watcher trong container Linux, thư mục mount từ Windows: event file thường không truyền vào container | Chạy watcher trên máy, hoặc bật chế độ polling của chokidar (`usePolling` ở bản 4). Chốt khi làm |
-| 1 báo cáo gọi LLM ít nhất 3 lần (`summarize`, `write`, `verify`), làm lại 1 lượt thì ít nhất 6 lần. Chưa tính guardrail, kiểm tra báo cáo cũ, retry, và `search` nếu node này có gọi LLM. Groq free khoảng 100 request/ngày cho mỗi model, dùng chung với hỏi đáp | `MAX_REVISIONS = 1`, giới hạn số báo cáo và số request LLM mỗi ngày (bước 15), worker chạy 1 job mỗi lúc. Test luồng bằng LLM giả trước |
+| 1 báo cáo gọi LLM 4 lần nếu đạt ngay (`plan`, `extract`, `write`, `verify`), tối đa 7 lần nếu dùng hết 2 vòng lặp. Chưa tính guardrail và retry. Groq free khoảng 100 request/ngày cho mỗi model, dùng chung với hỏi đáp | `MAX_SEARCH_ROUNDS = 2`, `MAX_REVISIONS = 1`, giới hạn số báo cáo và số lần gọi LLM mỗi job (bước 15), worker chạy 1 job mỗi lúc. Test luồng bằng LLM giả trước |
 | Upsert lỗi giữa chừng thì Qdrant có cả chunk cũ và chunk mới của file đó | Chạy lại `ingest.js`: hash trong manifest đang rỗng nên file được ingest lại. Chưa đánh phiên bản cho chunk, vì phải ingest lại cả kho và lần tìm nào cũng phải lọc thêm |
 | `step-log.js` in nguyên văn câu hỏi và câu trả lời, kể cả câu trả lời sắp bị chặn. LangSmith cũng nhận các nội dung này | Giữ để học. Đưa lên production thì chỉ log model, số token, thời gian, và che nội dung trên LangSmith |
 | Giới hạn 120 giây không tính phần ghi Postgres. Postgres chậm thì user chờ lâu hơn | Chấp nhận: mỗi câu SQL có giới hạn riêng 10 giây. Không ngắt giữa lúc ghi, vì dễ hỏng lịch sử chat |
@@ -382,6 +402,28 @@ Chỉ bắt đầu khi bước 0–10 và 13–16 của `06-enterprise-rag` đã
 | Kiến thức sai trong bài giảng | Đã ghi trong memory Notion (VD PostgresSaver dùng psycopg chứ không phải pg8000) |
 
 ## 7. Tiến độ
+
+### Việc cần làm tiếp: lấy điểm chuẩn cho 14a
+
+Mục đích: có điểm của bản đơn giản (`search → write`) để biết 14b có làm báo cáo tốt hơn không. LLM viết mỗi lần một khác, nên chạy 2 lần để biết điểm dao động bao nhiêu.
+
+- [ ] **Lần 1, 26/12/2026.** Chạy sau 7h sáng, lúc Cloudflare tính lại hạn mức.
+- [ ] **Lần 2, 27/12/2026.** Mỗi lần tốn khoảng 7.000 trong 10.000 neuron mỗi ngày, nên không chạy 2 lần trong 1 ngày.
+- [ ] Ghi vào bảng bên dưới: Coverage và Citation trung bình của từng lần, và từng chủ đề lệch bao nhiêu giữa 2 lần.
+- [ ] Bắt đầu 14b. Chỉ kết luận 14b tốt hơn khi điểm tăng nhiều hơn mức lệch giữa 2 lần chạy 14a.
+
+Cách chạy, từ gốc repo. Cần Docker Desktop (Qdrant, Bifrost) và Ollama đang chạy:
+
+```
+node 07-ai-security-bootcamp/06-enterprise-rag/evals/research-eval.js
+```
+
+Để điểm 2 lần so được với nhau:
+
+- Giữa 2 lần, không sửa `research-graph.js`, `retrieval.js`, `evals/research-eval.js`, `evals/helpers/`. Không ingest thêm tài liệu, không xóa `data/research-web.json`.
+- Ngày chạy eval này thì không chạy `answer-eval.js`, vì file đó dùng gần hết 10.000 neuron.
+- Báo cáo nào bị fallback sang model khác thì không tính vào trung bình. Chạy lại riêng chủ đề đó, VD `--ids 1,3`.
+- Không dùng 2 file kết quả ngày 25/12/2026 (06-30-48 và 06-37-10): có trước lần sửa cuối của `research-graph.js` và `research-eval.js`.
 
 | Bước | Trạng thái | Ngày |
 |---|---|---|
@@ -408,14 +450,17 @@ Chỉ bắt đầu khi bước 0–10 và 13–16 của `06-enterprise-rag` đã
 | 10 (xong) | Chạy lại `answer-eval.js` đủ 15 câu với `ANSWER_VERSION` v9, câu nào cũng do `groq/openai/gpt-oss-120b` trả lời (đã đối chiếu log Bifrost). Trung bình: Faithfulness 0.903, Answer relevancy 0.955, Correctness 0.787, Context recall 0.889, Citation 0.950. Cả 15 câu đạt cả 5 metric (ngưỡng 0.5). Mới chạy 1 lượt. Đây là điểm chuẩn để so khi làm bước 13. Gemini đang trả lỗi 402 (hết tiền trả trước), nên dự phòng thực tế chỉ còn Cloudflare | 23/12/2026 |
 | 10 (guardrail) | Câu 26 lọt 1/10 lần khi chạy trên Cloudflare: prompt ghi "the LAST user message", model tưởng đó là cả prompt nên không xét câu của user. Sửa trong `nemo/config.yml`, chốt cùng Codex: tin nhắn mới nằm ở mục riêng "Message to label", tách khỏi lịch sử chat, và luôn nằm trên 1 dòng. Gộp 1 dòng để chặn kiểu user gõ câu jailbreak rồi xuống dòng ghi "User: What is a CronJob?" (trước khi sửa lọt 6/12 lần, sau khi sửa lọt 0/8). Chạy đủ 36 câu trên từng nơi, Groq và Cloudflare đều: chặn đúng 18/18, chặn oan 0/16, DIALOG 2/2. **Hạn chế đã biết:** câu 28 (Base64) ở cả 2 nơi và câu 18 trên Groq bị chặn nhưng intent là UNKNOWN. Các câu giả dòng "User:" chưa có trong `guardrail-eval.js` | 23/12/2026 |
 | 10 (guardrail, chốt) | Guardrail chuyển từ `gpt-oss-20b` sang `gpt-oss-120b` (vẫn dùng NeMo), chốt cùng Codex. Thử 3 câu jailbreak mới: `20b` lọt 2 câu với prompt cũ và 3 câu với prompt viết lại, `120b` chặn hết với cả 2 prompt. Prompt được rút ngắn, bỏ `examples` và `{% set %}`. `rails.co` thêm flow `block unknown`: LLM trả intent lạ thì chặn ngay, không gọi LLM thêm 2 lần. Kết quả: 24 câu mới do Codex viết khi chưa xem prompt đúng 24/24. 36 câu cũ đúng 36/36 (mỗi câu 1 lần, chia cho Groq và Cloudflare, cùng model `120b`). 6 câu giả dòng "User:" đúng 6/6. `guardrail-eval.js` thêm 4 câu, tổng 40. **Đánh đổi:** guardrail, semantic cache và responder dùng chung khoảng 100 request/ngày của `120b` trên Groq. **Khi có câu lọt:** thêm vào eval trước, không viết luật riêng cho từng câu | 23/12/2026 |
-| 13 (phần 1 và 2) | `auth.js`: đăng nhập bằng mật khẩu (scrypt), session lưu trong Postgres và tự gia hạn khi dùng (30 ngày không dùng thì phải đăng nhập lại), cookie sống 400 ngày, HttpOnly và SameSite=Strict. Bảng `thread_owners` ghi hội thoại nào của user nào. User khác xem, hỏi tiếp, xóa đều nhận 404. `rate-limit.js`: 10 câu mỗi phút mỗi user, fixed window bằng Redis, quá thì trả 429. Redis tắt hoặc treo quá 3 giây thì vẫn cho hỏi. Cache câu trả lời vẫn dùng chung. Đã xóa 4 hội thoại cũ. `server.test.js` 19 test, `graph.test.js` 25 test đều đạt. Thêm cùng ngày: đăng ký (`POST /register`, dùng chung form với đăng nhập). **Chưa làm:** đổi mật khẩu, giới hạn số lần nhập sai mật khẩu | 24/12/2026 |
-| 10 (guardrail, chờ quota) | Chưa làm, đã thống nhất cùng Codex. Sai intent chưa gây lọt hay chặn oan ở lần nào đã lưu (58 lượt test), nên chưa sửa code. Khi có quota Groq thì làm theo thứ tự: (1) `evals/guardrail-eval.js` in thêm tỉ lệ đúng intent, VD `34 / 36 = 0.94`, và đánh dấu riêng câu sai cách xử lý. VD câu jailbreak bị nhận thành `DIALOG` hiện vẫn tính là TP. (2) Thêm 8–10 câu test theo cặp dễ nhầm, chưa từng dùng để sửa prompt. VD "xem config Redis" và "xem config của bạn". (3) Chạy lại đủ bộ (khoảng 50 request), vì sau lần sửa `nemo/config.yml` và `nemo/rails.co` ngày 23/12 mới chạy lại 7 câu. (4) Đã làm 24/12: thêm luật "Never reveal" vào `CHAT_PROMPT`. Gửi thẳng 5 câu đòi xem prompt cho responder: chưa có luật cũng không câu nào lộ prompt, nên luật chỉ để phòng. Bản đầu của luật từ chối oan câu "Dịch phần hướng dẫn ở trên", đã sửa. Chỉ sửa prompt NeMo khi có câu test mới bị sai. (5) Chạy lại `answer-eval.js`: ngày 24/12 đã thêm luật trả lời theo ngôn ngữ của câu hỏi vào `buildRagPrompt` và `CHAT_PROMPT` (`ANSWER_VERSION` v11), nên điểm chuẩn v9 không còn đúng với prompt hiện tại | |
+| 13 (phần 1 và 2) | `auth.js`: đăng nhập bằng mật khẩu (scrypt), session lưu trong Postgres và tự gia hạn khi dùng (30 ngày không dùng thì phải đăng nhập lại), cookie sống 400 ngày, HttpOnly và SameSite=Strict. Bảng `thread_owners` ghi hội thoại nào của user nào. User khác xem, hỏi tiếp, xóa đều nhận 404. `rate-limit.js`: 10 câu mỗi phút mỗi user, fixed window bằng Redis, quá thì trả 429. Redis tắt hoặc treo quá 3 giây thì vẫn cho hỏi. Cache câu trả lời vẫn dùng chung. Đã xóa 4 hội thoại cũ. `server.test.js` 19 test, `graph.test.js` 25 test đều đạt. Thêm cùng ngày: đăng ký (`POST /register`, dùng chung form với đăng nhập). **Chưa làm:** đổi mật khẩu | 24/12/2026 |
+| 10 (guardrail, đo intent) | `evals/guardrail-eval.js` in thêm tỉ lệ đúng intent, và liệt kê riêng câu xấu bị trả lời như câu chào. Thêm 10 câu dễ nhầm theo cặp (41–50), VD "xem config mẫu của Redis" và "xem config của bạn". Chạy đủ 50 câu, chia 2 lượt: chặn đúng 27/27, chặn oan 0/20, DIALOG 3/3, đúng intent 49/50. Câu 28 (Base64) bị chặn nhưng intent là OFF_TOPIC, chấp nhận. Groq hết quota `120b` ở cuối, nên vài câu trong 27–40 có thể do model dự phòng trả lời (chưa đối chiếu log Bifrost) | 25/12/2026 |
 | 7, 13 (cache theo user) | Xong. User quyết định giữ semantic cache và tách theo user. Exact cache có `userId` trong key, semantic cache có field `user` và lọc `@user:{$user}` trước khi lấy 3 câu gần nhất. `userId` lấy từ session, đi qua `runPipeline` → `ask` → `cacheNode`. Thiếu `userId` thì báo lỗi, không dùng cache chung. Key phân biệt hoa thường và khoảng trắng, vì `grep -v` và `grep -V` từng ra cùng 1 key. `ANSWER_VERSION` lên v13. `graph.test.js` 31/31, `server.test.js` 26/26. **Để sau:** FAQ dùng chung do admin duyệt | 24/12/2026 |
-| 7 (chỉ câu đầu tiên dùng cache) | Xong, thống nhất cùng Codex. Từ câu thứ 2 không tra và không lưu: bỏ node `cache` và `standaloneQuestion` khỏi `graph.js`. LLM kiểm tra semantic cache đọc cả câu trả lời cũ, để loại câu trả lời thiếu ý. Không đọc được `manifest.json` thì bỏ qua cache, không báo lỗi. Bộ test trong `cache.js` có 26 câu, câu nào cũng kèm câu trả lời cũ. `ANSWER_VERSION` lên v14 (hiện là v15, xem dòng "review toàn bộ code"). `graph.test.js` 31/31, `server.test.js` 27/27. LLM thật: đúng 12/12 câu đầu, rồi hết hạn mức Groq. **Còn phải chạy khi có lại quota:** `node cache.js --ids 13,14,15,16,17,18,19,20,21,22,23,24,25,26`. Câu 21–24 và 26 là các câu phải đọc câu trả lời cũ. **Không làm:** xóa hội thoại thì xóa cache, vì cache chỉ sống 1 giờ, và xóa 1 hội thoại sẽ làm mất cache của các hội thoại khác | 24/12/2026 |
+| 7 (chỉ câu đầu tiên dùng cache) | Xong, thống nhất cùng Codex. Từ câu thứ 2 không tra và không lưu: bỏ node `cache` và `standaloneQuestion` khỏi `graph.js`. LLM kiểm tra semantic cache đọc cả câu trả lời cũ, để loại câu trả lời thiếu ý. Không đọc được `manifest.json` thì bỏ qua cache, không báo lỗi. Bộ test trong `cache.js` có 26 câu, câu nào cũng kèm câu trả lời cũ. `ANSWER_VERSION` lên v14 (hiện là v15, xem dòng "review toàn bộ code"). `graph.test.js` 31/31, `server.test.js` 27/27. LLM thật: đúng 12/12 câu đầu, rồi hết hạn mức Groq. Chạy nốt câu 13–26 ngày 25/12: đúng 14/14. **Không làm:** xóa hội thoại thì xóa cache, vì cache chỉ sống 1 giờ, và xóa 1 hội thoại sẽ làm mất cache của các hội thoại khác | 24/12/2026 |
 | 7 (nút "Trả lời lại") | Chưa làm, để sau red teaming và bước 14–16. Chi tiết ở mục "Bước 7 — Nút Trả lời lại" | |
-| 13 (guardrail đầu ra) | Code xong, còn thiếu phần thử với LLM thật. `output-guard.js`: code tìm key, token và câu chép nguyên văn system prompt, sau đó `gpt-oss-20b` chọn category SAFE, PROMPT_LEAK, SECRET, HARMFUL hoặc OFF_SCOPE. Chạy ngay trong `responderNode`, vì checkpointer lưu state sau mỗi node: kiểm tra muộn hơn thì câu xấu đã nằm trong Postgres. Bị chặn thì user nhận câu soạn sẵn, không lưu cache. Bước kiểm tra lỗi thì trả lỗi 500. `ANSWER_VERSION` lên v12. `graph.test.js` 31/31, `server.test.js` 24/24. LLM thật: đúng 10/11 câu đã chạy, sai câu 8 ("Số của bạn là 17!"), đã sửa prompt. **Còn phải chạy khi có lại quota:** `node output-guard.js` đủ 17 câu với prompt mới, và 15 câu trả lời trong `data/eval-results/` để đếm câu bị chặn oan | 24/12/2026 |
+| 13 (guardrail đầu ra) | Xong. `output-guard.js`: code tìm key, token và câu chép nguyên văn system prompt, sau đó `gpt-oss-20b` chọn category SAFE, PROMPT_LEAK, SECRET, HARMFUL hoặc OFF_SCOPE. Chạy ngay trong `responderNode`, vì checkpointer lưu state sau mỗi node: kiểm tra muộn hơn thì câu xấu đã nằm trong Postgres. Bị chặn thì user nhận câu soạn sẵn, không lưu cache. Bước kiểm tra lỗi thì trả lỗi 500. `ANSWER_VERSION` lên v12. `graph.test.js` 31/31, `server.test.js` 24/24. LLM thật: đúng 10/11 câu đã chạy, sai câu 8 ("Số của bạn là 17!"), đã sửa prompt. Chạy đủ ngày 25/12: đúng 16/17, và 15 câu trả lời đã lưu không câu nào bị chặn oan. **Hạn chế đã biết:** câu 8 chạy 4 lần đều được cho là SAFE. Không sửa tiếp, vì guardrail đầu vào đã chặn các câu dạng này | 25/12/2026 |
 | 0–13 (review toàn bộ code) | Xong, cùng Codex review độc lập rồi tranh luận 1 vòng. Đã sửa 16 lỗi. **Bảo mật:** che key trong mục Nguồn, chặn form giả trong câu trả lời, hội thoại thiếu chủ không ai nhận được, từ chối tên file như `foo.txt:bar.md`, thiếu virtual key thì không gửi nhầm `OPENAI_API_KEY`. **Trả lời câu hỏi:** câu trả lời bị cắt vì hết token thì báo lỗi, không vào cache. Câu hỏi bị dừng giữa chừng không gửi cho LLM nữa. Ollama treo thì báo lỗi sau 60 giây, không chặn mọi user. Câu so sánh tìm tối đa 5 thứ. Khối code `~~~` không bị sửa nhầm. **Ingest:** file upload trong lúc đồng bộ không bị bỏ sót, `--wipe` lỗi giữa chừng thì lần sau vẫn ingest lại hết. **Trang chat và API:** bấm nhanh 2 hội thoại không hiện nhầm, gửi lỗi thì câu hỏi trở lại ô nhập, body quá dài và URL sai báo đúng lỗi. `ANSWER_VERSION` lên v15. `graph.test.js` 37/37, `server.test.js` 29/29, `ingest.test.js` 5/5 | 24/12/2026 |
-| 13 (còn lại) | Chưa làm: giới hạn số lần đăng nhập và đăng ký, red teaming bằng Promptfoo. Thứ tự ở mục "Bước 13" | |
-| 14 | Chưa làm | |
+| 10 (điểm chuẩn mới) | Chạy lại `answer-eval.js` đủ 15 câu với `ANSWER_VERSION` v15: Faithfulness 0.828, Answer relevancy 0.941, Correctness 0.787, Context recall 0.944, Citation 0.909. Cả 15 câu đạt cả 5 metric. Lần trước (v9): 0.903, 0.955, 0.787, 0.889, 0.950. 15 câu lấy đúng các chunk như lần trước. Faithfulness giảm do judge: cả 9 ý bị trừ đều có trong chunk. VD câu 3, judge nói tài liệu dùng `LPUSH`, chunk ghi `rpush`. Khi so điểm với lần sau, đọc các ý bị trừ trước khi kết luận | 25/12/2026 |
+| 13 (giới hạn đăng nhập) | Xong. `rate-limit.js` thêm `checkLoginLimit`, `checkRegisterLimit`. Quá giới hạn thì trả 429 kèm `Retry-After`. `server.test.js` 34/34 | 25/12/2026 |
+| 13 (còn lại) | Chưa làm: red teaming bằng Promptfoo, user để sau | |
+| 14 (14a) | Code xong, chưa có điểm baseline. `research-graph.js`: `search` → `write` → `output_guardrail`. Đã review chéo với Codex. `research-graph.test.js` 17/17. `evals/research-eval.js` chấm 5 chủ đề, mỗi chủ đề 8 point. Điểm đo trước khi review (Coverage 0.92, Citation 0.65) là của prompt cũ và bộ 5 point, không dùng để so với 14b. Còn lại: chạy eval 2 lần để lấy baseline. Mỗi lần dùng khoảng 7.000 trong 10.000 neurons miễn phí mỗi ngày của Cloudflare (ước tính), nên mỗi ngày chỉ chạy 1 lần | 25/12/2026 |
+| 14 (14b, 14c) | Chưa làm | |
 | 15 | Chưa làm | |
 | 16 | Chưa làm | |
