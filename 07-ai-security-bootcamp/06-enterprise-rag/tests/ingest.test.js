@@ -1,8 +1,12 @@
 // =======================================================================
 // TEST INGEST: sửa file đã ingest, Ollama hoặc Qdrant lỗi ở từng thời điểm,
-// --wipe lỗi giữa chừng, và file được thêm trong lúc --watch đang đồng bộ.
+// --wipe lỗi giữa chừng, file được thêm trong lúc --watch đang đồng bộ, và file nằm trong thư mục con.
 //
 // Từ cần biết:
+// - manifest: file JSON ghi hash của từng file đã ingest. Hash khác thì ingestFile biết file đã bị sửa.
+//   Hash rỗng nghĩa là lần ingest trước dừng giữa chừng, nên lần sau phải ingest lại.
+// - --wipe: xóa collection, ingest lại từ đầu.
+// - --watch: theo dõi thư mục, file thay đổi thì tự ingest.
 // - Ollama giả: thay hàm embedDocuments, trả vector có sẵn. Không cần bật Ollama.
 // - Dữ liệu test nằm riêng: collection "test_ingest" và 1 thư mục tạm. Không đụng tới kho tài liệu thật.
 //
@@ -31,7 +35,7 @@ let ensureCollection;
 let ingestFile;
 let watchFolders;
 
-/** Ghi file có `count` mục, mỗi mục đủ dài để thành 1 chunk. word cho biết chunk thuộc bản cũ hay bản mới của file. */
+/** Ghi file có `count` mục, mỗi mục đủ dài để thành 1 chunk. word là "old" cho bản cũ, "new" cho bản mới của file. */
 function writeFile(word, count) {
   const sections = Array.from(
     { length: count },
@@ -136,7 +140,7 @@ test("--wipe lỗi lúc tạo index: manifest vẫn được xóa, nên lần sa
 test("--watch: file thêm trong lúc đồng bộ vẫn được ingest", async () => {
   const latePath = path.join(path.dirname(filePath), "late.md");
   writeFile("new", 2);
-  // File thứ 2 xuất hiện khi syncAll đang ingest file đầu, sau khi đã đọc xong danh sách file.
+  // Tạo late.md sau khi syncAll đã đọc xong danh sách file. Lúc này chỉ có watcher mới phát hiện được file.
   ingestEmbeddings.embedDocuments = async (texts) => {
     if (!fs.existsSync(latePath)) fs.writeFileSync(latePath, "## Late\n\nnew");
     return embedDocuments(texts);
@@ -155,5 +159,26 @@ test("--watch: file thêm trong lúc đồng bộ vẫn được ingest", async 
   } finally {
     await watcher.close();
     fs.rmSync(latePath, { force: true });
+  }
+});
+
+test("file trong thư mục con: lần đồng bộ sau không bị xóa", async () => {
+  const nestedPath = path.join(path.dirname(filePath), "k8s", "nested.md");
+  fs.mkdirSync(path.dirname(nestedPath));
+  fs.writeFileSync(nestedPath, "## Nested\n\nnew");
+  await ingestFile(nestedPath, "test");
+  const watcher = await watchFolders();
+  try {
+    assert.ok(readManifest()["true_data/k8s/nested.md"]?.hash);
+    assert.deepEqual((await storedWords()).sort(), [
+      "new",
+      "old",
+      "old",
+      "old",
+      "old",
+    ]);
+  } finally {
+    await watcher.close();
+    fs.rmSync(path.dirname(nestedPath), { recursive: true });
   }
 });

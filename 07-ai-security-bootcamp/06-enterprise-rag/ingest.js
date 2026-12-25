@@ -18,18 +18,18 @@
 //   Hash tính từ nội dung file, nên so hash là biết file đã ingest chưa, đã bị sửa chưa.
 //   Hash rỗng nghĩa là lần ingest trước dừng giữa chừng, nên lần chạy sau phải ingest lại file đó.
 //
-// Luồng xử lý:
+// Luồng:
 //   1. ensureCollection: tạo collection nếu chưa có.
 //   2. syncAll: ingest file mới và file đã sửa, xóa point của file đã bị xóa.
-//   Có --watch thì chạy watchFolders thay cho bước 2: bắt đầu theo dõi thư mục, chạy syncAll,
-//   rồi xử lý các file thay đổi từ lúc bắt đầu theo dõi.
+// Có --watch thì chạy watchFolders thay cho bước 2:
+//   - Bắt đầu theo dõi thư mục, rồi mới chạy syncAll. Nhờ vậy không sót file được thêm trong lúc syncAll chạy.
+//   - Sau đó xử lý các file được thêm, sửa hoặc xóa, tới khi bấm Ctrl+C.
 // Mỗi file đi qua ingestFile: chuyển sang Markdown, cắt thành chunk, embed, rồi lưu vào Qdrant.
 //
 // Chạy từ gốc repo (cần Qdrant, docling, Ollama đang chạy):
-//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js           đồng bộ 1 lần rồi thoát
-//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --watch   đồng bộ rồi theo dõi thư mục
-//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --wipe    xóa collection, ingest lại từ đầu.
-//     Dùng --wipe khi đổi model embedding hoặc cách chia chunk.
+//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js           → đồng bộ 1 lần rồi thoát
+//   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --watch   → đồng bộ và tiếp tục theo dõi thư mục
+// Thêm --wipe để xóa collection và ingest lại từ đầu. Dùng khi đổi model embedding hoặc cách chia chunk.
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -73,7 +73,7 @@ function toSource(filePath) {
 }
 
 /**
- * Tạo id của point từ tên file và vị trí chunk. Cùng file, cùng vị trí thì luôn ra cùng 1 id.
+ * Tạo id của point từ source và vị trí chunk, VD "true_data/cronjobs.docx#3". Cùng file, cùng vị trí thì luôn ra cùng 1 id.
  * Nhờ vậy ingest lại file thì upsert ghi đè point cũ, không tạo point trùng.
  * Qdrant chỉ nhận id là số hoặc UUID, nên hash được xếp theo khuôn UUID.
  */
@@ -176,7 +176,7 @@ async function deleteExtraPoints(source, chunkCount) {
  *   4. Đặt hash trong manifest thành rỗng.
  *   5. Upsert vào Qdrant, rồi gọi deleteExtraPoints để xóa point thừa của bản cũ.
  *   6. Ghi hash mới vào manifest.
- * Lỗi ở bước 1–3 thì Qdrant chưa đổi gì, chatbot vẫn trả lời bằng bản cũ của file.
+ * Lỗi ở bước 1–3 thì Qdrant chưa đổi gì. File đã ingest từ trước thì chatbot vẫn trả lời bằng dữ liệu cũ.
  * Lỗi ở bước 5 thì Qdrant có thể có cả chunk cũ lẫn chunk mới của file, tới khi ingest lại thành công.
  * `event` ("sync", "add", "change") chỉ để in log.
  */
@@ -256,7 +256,6 @@ async function removeFile(source) {
   console.log(`event=unlink file=${source} → đã xóa point khỏi Qdrant`);
 }
 
-/** Gọi ingestFile, nhưng bỏ qua file có đuôi không hỗ trợ. File bị lỗi thì in log rồi làm tiếp file sau. */
 async function safeIngest(filePath, event) {
   if (!config.SUPPORTED_EXTS.includes(path.extname(filePath).toLowerCase())) {
     return;
@@ -270,7 +269,6 @@ async function safeIngest(filePath, event) {
   }
 }
 
-/** Gọi removeFile. Bị lỗi thì in log rồi làm tiếp file sau. */
 async function safeRemove(source) {
   try {
     await removeFile(source);
@@ -283,14 +281,15 @@ async function safeRemove(source) {
 
 /**
  * Ingest file mới và file đã sửa, xóa point của file không còn trong thư mục.
+ * Tính cả file trong thư mục con.
  * Chạy lúc khởi động, để bắt các thay đổi xảy ra khi chương trình đang tắt.
  */
 async function syncAll() {
   const files = config.SOURCE_DIRS.flatMap((dir) =>
     fs
-      .readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => path.join(dir, entry.name)),
+      .readdirSync(dir, { recursive: true })
+      .map((name) => path.join(dir, name))
+      .filter((filePath) => fs.statSync(filePath).isFile()),
   );
   console.log(`Đồng bộ ${files.length} file với manifest...`);
   for (const filePath of files) await safeIngest(filePath, "sync");
@@ -319,7 +318,6 @@ async function watchFolders() {
 
   const watcher = chokidar
     .watch(config.SOURCE_DIRS, {
-      // Mặc định chokidar báo "add" cho cả file có sẵn. syncAll xử lý các file đó, nên tắt đi.
       ignoreInitial: true,
       // Chờ kích thước file đứng yên 2 giây mới báo event. Không chờ thì docling nhận file mới copy được một nửa.
       awaitWriteFinish: { stabilityThreshold: 2000, pollInterval: 100 },
@@ -328,7 +326,6 @@ async function watchFolders() {
     .on("change", (filePath) => enqueue(() => safeIngest(filePath, "change")))
     .on("unlink", (filePath) => enqueue(() => safeRemove(toSource(filePath))));
 
-  // ready: chokidar đã ghi nhận xong các file có sẵn. Từ lúc này, mọi thay đổi đều có event.
   await new Promise((resolve) => watcher.once("ready", resolve));
   await enqueue(syncAll);
   console.log(
