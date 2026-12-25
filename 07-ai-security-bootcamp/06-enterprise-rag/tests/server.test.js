@@ -28,7 +28,14 @@ const { createClient } = require("redis");
 const { cacheKey, getSemanticAnswer } = require("../cache");
 const { pool } = require("../clients");
 const config = require("../config");
-const { checkRateLimit, MAX_QUESTIONS } = require("../rate-limit");
+const {
+  checkLoginLimit,
+  checkRateLimit,
+  MAX_LOGINS_PER_IP,
+  MAX_LOGINS_PER_USERNAME,
+  MAX_QUESTIONS,
+  MAX_REGISTERS_PER_IP,
+} = require("../rate-limit");
 
 const PORT = 8019;
 const SERVER_URL = `http://127.0.0.1:${PORT}`;
@@ -39,6 +46,16 @@ const RANDOM = "chọn số random từ 1 tới 30";
 const FOLLOW_UP = "vậy Forbid làm gì?";
 // Thêm mã ngẫu nhiên để không trùng với câu đã có trong cache.
 const CRONJOB = `What does concurrencyPolicy Forbid do? (test ${crypto.randomUUID()})`;
+
+const RATE_KEYS = [
+  "rate:query:an",
+  "rate:query:binh",
+  "rate:login:user:an",
+  "rate:login:user:binh",
+  "rate:login:user:khong-co",
+  "rate:login:ip:127.0.0.1",
+  "rate:register:ip:127.0.0.1",
+];
 
 const PASSED = "[TECH_QUESTION]";
 const BLOCKED = "[OFF_TOPIC] Tôi chỉ trả lời câu hỏi kỹ thuật.";
@@ -118,6 +135,7 @@ before(
     bifrost = await startFakeLlm(answerAsBifrost);
     redis = createClient({ url: config.REDIS_URL });
     await redis.connect();
+    await redis.del(RATE_KEYS);
 
     server = spawn(process.execPath, ["server.js"], {
       cwd: path.join(__dirname, ".."),
@@ -152,7 +170,7 @@ before(
 );
 
 beforeEach(async () => {
-  await redis.del(["rate:query:an", "rate:query:binh"]);
+  await redis.del(RATE_KEYS);
   nemoReply = PASSED;
   nemoDelay = undefined;
   llmAnswer = "Câu trả lời của LLM [1]";
@@ -168,7 +186,7 @@ after(async () => {
   for (const username of Object.keys(cookies)) {
     await fetchAs(username, "/logout", { method: "POST" });
   }
-  await redis.del(cacheKey(CRONJOB, "an"));
+  await redis.del([cacheKey(CRONJOB, "an"), ...RATE_KEYS]);
   await redis.quit();
   await pool.end();
   server.removeAllListeners("exit");
@@ -704,6 +722,61 @@ test("rate limit: câu thứ 11 của an nhận 429 và không gọi LLM, binh v
   assert.equal((await ask(newThread(), RANDOM, "binh")).status, 200);
 });
 
-test("Redis tắt thì rate limit vẫn cho hỏi", async () => {
+test("đăng nhập sai quá số lần: nhận 429 kể cả khi nhập đúng, user khác vẫn đăng nhập được", async () => {
+  for (let i = 0; i < MAX_LOGINS_PER_USERNAME; i++) {
+    assert.equal((await login("an", "sai-mat-khau")).status, 401);
+  }
+  const blocked = await login("an", "an-demo");
+  assert.equal(blocked.status, 429);
+  const retryAfter = Number(blocked.headers.get("retry-after"));
+  assert.ok(retryAfter > 0 && retryAfter <= 300);
+
+  assert.equal((await login("binh", "binh-demo")).status, 200);
+  assert.equal((await fetchAs("an", "/me")).status, 200);
+});
+
+test("đăng nhập sai nhiều lần cùng lúc: chỉ số lần cho phép được kiểm tra mật khẩu", async () => {
+  const responses = await Promise.all(
+    Array.from({ length: MAX_LOGINS_PER_USERNAME + 5 }, () =>
+      login("an", "sai-mat-khau"),
+    ),
+  );
+  const checked = responses.filter(({ status }) => status === 401);
+  assert.equal(checked.length, MAX_LOGINS_PER_USERNAME);
+});
+
+test("đăng nhập đúng thì số lần sai được tính lại từ đầu", async () => {
+  for (let round = 0; round < 2; round++) {
+    for (let i = 0; i < MAX_LOGINS_PER_USERNAME - 1; i++) {
+      assert.equal((await login("an", "sai-mat-khau")).status, 401);
+    }
+    assert.equal((await login("an", "an-demo")).status, 200);
+  }
+});
+
+test("1 IP thử quá nhiều tên khác nhau: nhận 429", async (t) => {
+  await redis.set("rate:login:ip:127.0.0.1", MAX_LOGINS_PER_IP - 1, { EX: 60 });
+  t.after(() => redis.del("rate:login:user:ten-1"));
+  assert.equal((await login("ten-1", "sai-mat-khau")).status, 401);
+  assert.equal((await login("ten-2", "sai-mat-khau")).status, 429);
+  assert.equal(await redis.exists("rate:login:user:ten-2"), 0);
+});
+
+test("1 IP đăng ký quá nhiều lần: nhận 429, không tạo tài khoản", async () => {
+  await redis.set("rate:register:ip:127.0.0.1", MAX_REGISTERS_PER_IP, {
+    EX: 60,
+  });
+  const username = `test-${crypto.randomUUID().slice(0, 8)}`;
+  const response = await register(username, "mat-khau-1");
+  assert.equal(response.status, 429);
+  assert.ok(Number(response.headers.get("retry-after")) > 0);
+  const { rowCount } = await pool.query("SELECT 1 FROM users WHERE id = $1", [
+    username,
+  ]);
+  assert.equal(rowCount, 0);
+});
+
+test("Redis tắt thì rate limit vẫn cho hỏi và cho đăng nhập", async () => {
   assert.deepEqual(await checkRateLimit("an"), { allowed: true });
+  assert.deepEqual(await checkLoginLimit("127.0.0.1", "an"), { allowed: true });
 });

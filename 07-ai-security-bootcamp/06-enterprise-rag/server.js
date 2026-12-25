@@ -70,7 +70,13 @@ const {
   setupCheckpointer,
 } = require("./graph");
 const { checkMessage } = require("./guard");
-const { checkRateLimit, MAX_QUESTIONS } = require("./rate-limit");
+const {
+  checkLoginLimit,
+  checkRateLimit,
+  checkRegisterLimit,
+  clearLoginAttempts,
+  MAX_QUESTIONS,
+} = require("./rate-limit");
 const { enableStepLog, logTotal, withLog } = require("./step-log");
 
 const HOST = "127.0.0.1";
@@ -152,6 +158,13 @@ app.get("/graph", async (req, res) => {
   res.type("text/plain").send(graph.drawMermaid());
 });
 
+function sendTooManyAttempts(res, action, retryAfter) {
+  res.set("Retry-After", String(retryAfter));
+  res.status(429).json({
+    error: `Bạn đã ${action} quá nhiều lần. Thử lại sau ${Math.ceil(retryAfter / 60)} phút.`,
+  });
+}
+
 app.post("/register", express.json({ limit: "10kb" }), async (req, res) => {
   const parsed = RegisterSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -162,6 +175,11 @@ app.post("/register", express.json({ limit: "10kb" }), async (req, res) => {
     return;
   }
   const { username, password } = parsed.data;
+  const limit = await checkRegisterLimit(req.ip);
+  if (!limit.allowed) {
+    sendTooManyAttempts(res, "đăng ký", limit.retryAfter);
+    return;
+  }
   const token = await register(username, password);
   if (!token) {
     res.status(409).json({ error: "Tên đăng nhập này đã có người dùng." });
@@ -178,11 +196,17 @@ app.post("/login", express.json({ limit: "10kb" }), async (req, res) => {
     return;
   }
   const { username, password } = parsed.data;
+  const limit = await checkLoginLimit(req.ip, username);
+  if (!limit.allowed) {
+    sendTooManyAttempts(res, "thử đăng nhập", limit.retryAfter);
+    return;
+  }
   const token = await login(username, password);
   if (!token) {
     res.status(401).json({ error: "Sai tên đăng nhập hoặc mật khẩu." });
     return;
   }
+  await clearLoginAttempts(username);
   setSessionCookie(res, token);
   res.json({ username });
 });
