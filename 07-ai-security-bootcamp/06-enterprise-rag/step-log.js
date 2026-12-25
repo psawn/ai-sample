@@ -12,7 +12,7 @@
 //
 // - Bước chạy xong mới in, nên bước con in trước bước cha. VD qdrant_search, rerank, rồi tới retriever.
 // - Bước nào có trong trace LangSmith thì tên ở 2 nơi giống nhau. history, sources, save_cache và save_turn chỉ có ở log.
-// - Log mặc định tắt. server.js và graph.js gọi enableStepLog() để bật.
+// - Log mặc định tắt. server.js, graph.js và research-graph.js gọi enableStepLog() để bật.
 //
 // Thêm log cho 1 bước mới:
 //   1. Bọc hàm bằng withLog("tên_bước", hàm).
@@ -148,6 +148,30 @@ const STEPS = {
       // In nguyên văn, để thấy responder viết citation thế nào trước khi normalizeCitations sửa.
       // VD "【1†L9-L13】" sẽ được sửa thành "[1]".
       logBlock("Câu trả lời LLM viết", answer.text);
+    },
+  },
+  research_search: {
+    title: "tìm nguồn trong kho tài liệu và trên web",
+    print: ({ sources, webFailed }) => {
+      if (webFailed) logInfo("Tìm web bị lỗi → chỉ dùng kho tài liệu");
+      if (sources.length === 0) logInfo("Không có nguồn nào → không viết");
+      for (const { number, kind, name, url, text } of sources) {
+        logInfo(
+          `[${number}] ${kind === "web" ? url : name} (${text.length} ký tự)`,
+        );
+      }
+    },
+  },
+  research_write: {
+    title: "LLM viết báo cáo",
+    print: (answer, writerPrompt) => {
+      logPrompt("System prompt gửi writer", writerPrompt);
+      logInfo(`Model trả lời: ${answer.response_metadata.model_name}`);
+      const usage = answer.usage_metadata;
+      if (usage) {
+        logInfo(`Token: ${usage.input_tokens} vào, ${usage.output_tokens} ra`);
+      }
+      logBlock("Báo cáo LLM viết", answer.text);
     },
   },
   output_guardrail: {

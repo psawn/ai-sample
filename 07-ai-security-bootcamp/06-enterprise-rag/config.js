@@ -24,6 +24,8 @@ module.exports = {
     "postgresql://postgres:postgres@127.0.0.1:5433/enterprise_rag",
   // Redis: cache câu trả lời của LLM.
   REDIS_URL: process.env.RAG_REDIS_URL || "redis://127.0.0.1:6380",
+  // Tavily: tìm web cho phần viết báo cáo.
+  TAVILY_URL: process.env.RAG_TAVILY_URL || "https://api.tavily.com",
   // Ollama: chạy model embedding.
   OLLAMA_URL: "http://127.0.0.1:11434",
 

@@ -1,9 +1,9 @@
 // =======================================================================
 // METRIC CITATION: kiểm tra mỗi ý trong câu trả lời có trích dẫn đúng chunk không.
-// answer-eval.js dùng metric này cùng 4 metric có sẵn của DeepEval.
+// answer-eval.js dùng metric này cùng 4 metric có sẵn của DeepEval. research-eval.js dùng để chấm từng mục của báo cáo.
 //
 // Từ cần biết:
-// - judge: LLM chấm câu trả lời, do answer-eval.js truyền vào.
+// - judge: LLM chấm câu trả lời, do file eval truyền vào.
 // - responder: LLM viết câu trả lời.
 // - retrieved chunk: các chunk graph tìm được và đưa cho responder.
 // - citation: số thứ tự chunk mà responder ghi sau mỗi ý.

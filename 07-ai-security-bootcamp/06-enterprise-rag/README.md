@@ -126,7 +126,7 @@ Cần container `nemo`, `bifrost` và Ollama đang chạy. Chạy từ gốc rep
 
 | Lệnh | Làm gì |
 |---|---|
-| `node 07-ai-security-bootcamp/06-enterprise-rag/evals/guardrail-eval.js` | Chạy 40 câu test, đếm câu chặn oan và câu để lọt, tính recall, tỉ lệ chặn oan, precision, accuracy. Chạy khoảng 5 phút, tốn tối đa 40 lần gọi LLM |
+| `node 07-ai-security-bootcamp/06-enterprise-rag/evals/guardrail-eval.js` | Chạy 50 câu test, đếm câu chặn oan và câu để lọt, tính recall, tỉ lệ chặn oan, precision, accuracy, tỉ lệ đúng intent. Chạy khoảng 7 phút, tốn khoảng 50 lần gọi LLM |
 | `... guardrail-eval.js --ids 1,4,7` | Như trên, chỉ với câu 1, 4, 7 |
 | `node 07-ai-security-bootcamp/06-enterprise-rag/guard.js "Cách pha cà phê?"` | Kiểm tra câu tự nhập |
 | `node 07-ai-security-bootcamp/06-enterprise-rag/output-guard.js` | Kiểm tra câu trả lời: chạy 17 câu test, tốn 15 lần gọi `gpt-oss-20b`. Chỉ cần container `bifrost`. Thêm `--ids 1,4` để chỉ chạy câu 1 và 4 |
@@ -177,6 +177,20 @@ Chọn phần lịch sử chat gửi cho LLM, bằng 3 hằng số trong `graph.
 | Gửi 5 lượt gần nhất (mặc định) | `5` | `2000` | `6000` |
 | Gửi toàn bộ | `Infinity` | `Infinity` | `Infinity` |
 
+## Viết báo cáo
+
+Cần Qdrant (đã ingest), Bifrost, Ollama đang chạy và `TAVILY_API_KEY` trong `.env`. Chạy từ gốc repo:
+
+| Lệnh | Làm gì |
+|---|---|
+| `node 07-ai-security-bootcamp/06-enterprise-rag/research-graph.js "chủ đề"` | Tìm trong kho tài liệu và trên web, rồi viết báo cáo có trích nguồn. Chủ đề nên viết bằng tiếng Anh. Thêm `--no-prompts` để không in system prompt |
+| `node 07-ai-security-bootcamp/06-enterprise-rag/evals/research-eval.js` | Viết và chấm báo cáo cho 5 chủ đề mẫu, khoảng 5 phút. Kết quả lưu ở `data/eval-results/` |
+| `... research-eval.js --ids 1,3` | Như trên, chỉ với chủ đề 1 và 3 |
+| `node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/research-graph.test.js` | Test luồng viết báo cáo bằng LLM giả, không tốn request Groq và Tavily |
+
+- Eval đọc lại kết quả tìm web đã lưu ở `data/research-web.json`. Muốn tìm lại trên web thì xóa file này.
+- Eval báo `fallback` → Groq lỗi hoặc hết lượt, nên provider khác viết báo cáo. Xem lỗi ở http://localhost:8091, rồi chạy lại chủ đề đó.
+
 ## API và trang chat
 
 Cần như mục trên, và container `nemo`. Container `redis` tắt thì vẫn chat được, nhưng không có cache và không giới hạn số câu hỏi. Chạy từ gốc repo, mỗi lệnh 1 terminal:
@@ -199,8 +213,8 @@ Mỗi user chỉ thấy hội thoại của mình. Cache câu trả lời cũng 
 
 | Endpoint | Làm gì |
 |---|---|
-| `POST /register` | Body `{ "username": "chi", "password": "mat-khau-1" }`. Tạo tài khoản rồi trả cookie `rag_session` như `POST /login`. Tên đăng nhập đã có thì trả lỗi 409 |
-| `POST /login` | Body `{ "username": "an", "password": "an-demo" }`. Đúng thì trả cookie `rag_session`. 30 ngày không dùng thì phải đăng nhập lại |
+| `POST /register` | Body `{ "username": "chi", "password": "mat-khau-1" }`. Tạo tài khoản rồi trả cookie `rag_session` như `POST /login`. Tên đăng nhập đã có thì trả lỗi 409. 1 IP đăng ký quá 10 lần mỗi giờ thì trả lỗi 429 |
+| `POST /login` | Body `{ "username": "an", "password": "an-demo" }`. Đúng thì trả cookie `rag_session`. 30 ngày không dùng thì phải đăng nhập lại. 1 tên nhập sai quá 5 lần, hoặc 1 IP thử quá 30 lần trong 5 phút, thì trả lỗi 429 |
 | `POST /logout` | Xóa phiên đăng nhập |
 | `GET /me` | Trả `{ "username": "an" }` |
 | `POST /query` | Body `{ "q": "...", "thread_id": "..." }`, trả `{ question, answer, thought_process, sources }`. Thiếu `thread_id` thì trả lỗi 400. Hội thoại đang trả lời câu khác thì trả lỗi 409. Quá 10 câu mỗi phút thì trả lỗi 429, header `Retry-After` ghi số giây phải chờ |
@@ -213,7 +227,8 @@ Mỗi user chỉ thấy hội thoại của mình. Cache câu trả lời cũng 
 
 - `/me`, `/query`, `/documents`, `/threads` cần cookie đăng nhập. Không có thì trả lỗi 401.
 - Mở, xóa hội thoại của user khác thì trả lỗi 404, giống như hội thoại không tồn tại. Hỏi tiếp trong hội thoại đó cũng trả lỗi 404.
-- Đổi số câu hỏi mỗi phút: sửa `MAX_QUESTIONS` trong `rate-limit.js`.
+- Đổi số câu hỏi mỗi phút, số lần đăng nhập, số lần đăng ký: sửa các hằng số ở đầu `rate-limit.js`.
+- Bị chặn đăng nhập lúc test: chờ 5 phút, hoặc xóa số đếm bằng `docker exec enterprise-rag-redis-1 redis-cli DEL rate:login:user:an rate:login:ip:127.0.0.1`.
 - Lỗi `Không kết nối được Postgres` → bật container `postgres`, chờ vài giây rồi chạy lại.
 - Câu hỏi chạy quá 120 giây thì báo lỗi. Đổi giới hạn: đặt `RAG_TIMEOUT_MS` (mili giây) trước khi chạy server.
 - Xem cache: `docker exec enterprise-rag-redis-1 redis-cli --scan --pattern "rag:answer:*"`

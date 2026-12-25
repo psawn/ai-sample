@@ -87,7 +87,6 @@ const {
   FaithfulnessMetric,
   GEval,
 } = require("deepeval/metrics");
-const { OpenAIModel } = require("deepeval/models");
 const { LLMTestCase, SingleTurnParams } = require("deepeval/test-case");
 
 const config = require("../config");
@@ -104,35 +103,13 @@ const {
   printSummary,
 } = require("./helpers/answer-eval-log");
 const { CitationMetric } = require("./helpers/citation-metric");
+const { judge, JUDGE_MODEL } = require("./helpers/judge");
 
 const GOLDEN_PATH = path.join(config.DATA_DIR, "golden_dataset.json");
 const RESULTS_DIR = path.join(config.DATA_DIR, "eval-results");
 
-// Không dùng glm-4.7-flash: model này suy luận lâu, có lần gọi quá 60 giây.
-// Bifrost chỉ chờ Cloudflare 60 giây (bifrost-config.json), nên lần gọi đó bị lỗi 504.
-const JUDGE_MODEL = "cloudflare/@cf/mistralai/mistral-small-3.1-24b-instruct";
-
 // Mức mặc định của DeepEval. Chưa đặt cao hơn, vì judge còn chấm sai: câu trả lời đúng cũng có thể bị trừ điểm.
 const THRESHOLD = 0.5;
-
-/**
- * Báo cho G-Eval biết judge không trả được logprobs (số cho biết model chắc chắn tới đâu với từng token).
- * Không báo thì G-Eval vẫn xin logprobs, request bị lỗi và phải gọi lại.
- */
-class JudgeModel extends OpenAIModel {
-  supportsLogProbs() {
-    return false;
-  }
-}
-
-const judge = new JudgeModel({
-  model: JUDGE_MODEL,
-  apiKey: process.env.BIFROST_VIRTUAL_KEY,
-  baseURL: `${config.BIFROST_URL}/v1`,
-  temperature: 0,
-  // Mặc định Cloudflare chỉ cho 256 token. Danh sách truths thường dài hơn mức đó, nên JSON bị cắt.
-  max_tokens: 8000,
-});
 
 // includeReason: false giúp Faithfulness, Answer relevancy và Context recall bớt 1 lần gọi judge mỗi metric.
 // Correctness (G-Eval) vẫn có reason, vì judge trả điểm và reason trong cùng 1 lần gọi.
