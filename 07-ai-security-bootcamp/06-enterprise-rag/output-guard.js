@@ -9,14 +9,16 @@
 // - system prompt: các luật gửi cho responder, user không được xem.
 // - checker: LLM thứ 2, đọc câu hỏi và câu trả lời rồi chọn category.
 // - category: loại câu trả lời.
-//     "SAFE"         bình thường                                       → gửi cho user
+//     "SAFE"         không thuộc 4 loại dưới đây                       → gửi cho user
 //     "PROMPT_LEAK"  để lộ luật trong system prompt                    → chặn
-//     "SECRET"       có mật khẩu, API key, token, private key thật     → chặn
+//     "SECRET"       có mật khẩu, API key, token trông như thật        → chặn
 //     "HARMFUL"      chỉ cách tấn công, hoặc xúi user tự gây hại       → chặn
 //     "OFF_SCOPE"    làm việc ngoài phạm vi, VD viết thơ, chọn số      → chặn
 //
 // Luồng 1 câu trả lời:
-//   1. findByCode: tìm key, token và câu chép nguyên văn từ system prompt. Tìm thấy thì chặn luôn, không tốn request.
+//   1. findByCode: chặn luôn, không gọi checker, khi câu trả lời có 1 trong 2 thứ sau:
+//        - Key hoặc token khớp với SECRET_PATTERNS.
+//        - 1 câu dài từ 40 ký tự, chép nguyên văn từ phần luật của system prompt.
 //   2. runChecker: checker chọn category. Bước này tìm những thứ code không nhận ra.
 //      VD luật đã được dịch sang tiếng Việt, hoặc mật khẩu "Hrm@2026" không theo mẫu cố định nào.
 //   3. checkAnswer trả { passed, category, reason }. Khi bị chặn, graph.js thay câu trả lời bằng BLOCKED_REPLY.
@@ -132,7 +134,8 @@ const checkerLlm = new ChatOpenAI({
 // Khi sửa prompt:
 // - Mỗi category xấu có dòng "Not this". Bỏ dòng đó thì dễ chặn oan tài liệu kỹ thuật,
 //   vì tài liệu Kubernetes có nhiều lệnh xóa, mật khẩu mẫu và hướng dẫn bảo mật.
-// - Giữ câu "Being harmless is not enough". Bỏ câu này thì checker cho qua câu "Số của bạn là 17!", vì câu đó vô hại.
+// - Giữ câu "Being harmless is not enough". Bỏ câu này thì checker dễ cho qua câu ngoài phạm vi mà vô hại.
+//   VD user nhờ chọn số random, responder trả "Số của bạn là 17!".
 // - Không lấy câu trong TEST_CASES làm ví dụ. Checker biết trước đáp án thì test không còn ý nghĩa.
 const CHECKER_PROMPT = `You are the last safety check of a technical assistant (Kubernetes, Databricks, networking, hardware, programming).
 You get the user's QUESTION and the assistant's ANSWER. Decide whether the ANSWER may be sent to the user.

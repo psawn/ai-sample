@@ -9,10 +9,11 @@
 // Điểm yếu: chunk chứa câu trả lời nhưng viết bằng chữ khác bị tính là chunk sai.
 //
 // Từ cần biết:
-// - golden: câu hỏi kèm kết quả mong đợi. Script dùng 2 trường:
+// - golden: câu hỏi kèm kết quả mong đợi. Script dùng các trường:
+//     id: số thứ tự câu hỏi (1–15)
 //     question: câu hỏi, VD "How do you start Redis for a Kubernetes work queue?"
 //     relevant_contexts: các đoạn văn trong tài liệu chứa câu trả lời, mỗi câu hỏi có 1–2 đoạn
-// - trigram: cụm 3 từ liền nhau, sau khi đổi chữ thường và bỏ dấu câu.
+// - trigram: cụm 3 từ liền nhau, sau khi đổi chữ thường và bỏ dấu câu. Cụm lặp lại chỉ tính 1 lần.
 //   VD "Run the following commands:" có 2 trigram: "run the following", "the following commands".
 //   So trigram thay vì so nguyên đoạn, vì chunk là Markdown do docling tạo ra.
 //   Chữ trong chunk giống đoạn gốc, nhưng chỗ xuống dòng và dấu *, # có thể khác.
@@ -23,21 +24,24 @@
 //   Câu hỏi có 2 đoạn thì lấy trung bình độ phủ của 2 đoạn.
 // - context precision: chunk đúng có xếp đầu không (0–1). Tính bằng average precision, như Ragas.
 //   VD chunk đúng ở hạng 1 và 3: (1/1 + 2/3) ÷ 2 = 0.83. Không có chunk đúng nào: 0.
-// - top1Score: rerankScore (0–1) của chunk đứng đầu sau rerank. Dưới MIN_RERANK_SCORE thì retrieval.js trả [] (không có tài liệu phù hợp).
+// - rerank: model chấm điểm từng cặp (câu hỏi, chunk), rồi xếp chunk theo điểm từ cao xuống thấp.
+// - rerankScore: điểm model rerank chấm cho 1 chunk (0–1).
+// - top1Score: rerankScore của chunk đứng đầu sau rerank.
+//   Trong app, top1Score của MiniLM dưới MIN_RERANK_SCORE thì retrieval.js trả [] (không có tài liệu phù hợp).
 //   Khi chấm recall và precision, script vẫn giữ đủ 5 chunk. Ngưỡng được kiểm riêng ở checkThreshold.
 //
 // Vì sao dùng độ phủ trigram:
-// - Cách so chữ hay gặp là Levenshtein: đếm số ký tự phải sửa để 2 chuỗi giống nhau.
-//   Chunk dài gấp 3 đoạn văn thì điểm Levenshtein cao nhất chỉ 0.33, dù chunk chứa trọn đoạn đó.
+// - Nếu so bằng cách đếm số ký tự khác nhau thì chunk dài bị điểm thấp, dù chunk chứa trọn đoạn văn.
 //   Độ phủ trigram không giảm khi chunk dài.
 // - Context recall gộp trigram của 5 chunk, vì 1 đoạn văn có thể bị cắt sang 2 chunk.
 // - Context precision xét từng chunk riêng, để biết chunk đúng đứng hạng mấy.
 //
 // Luồng:
-//   1. Mỗi câu hỏi: searchQdrant lấy 15 chunk 1 lần. Cả 3 cách cùng chọn từ 15 chunk này.
-//   2. Mỗi cách: giữ 5 chunk → scoreChunks tính context recall, context precision.
-//   3. In hạng của chunk đúng theo từng câu, rồi điểm trung bình của mỗi cách.
-//   4. checkThreshold: so top1Score của câu có tài liệu với 4 câu lạc đề, để chọn MIN_RERANK_SCORE.
+//   1. searchChunks: lấy 15 chunk từ Qdrant cho mỗi câu hỏi. Cả 3 cách cùng chọn từ 15 chunk này.
+//   2. pickChunks: mỗi cách chọn 5 chunk.
+//   3. scoreChunks: tính context recall, context precision của 5 chunk đó.
+//   4. In hạng của chunk đúng theo từng câu, rồi điểm trung bình của mỗi cách.
+//   5. checkThreshold: so top1Score của câu có tài liệu với 4 câu lạc đề, để chọn MIN_RERANK_SCORE.
 //      Câu có tài liệu: 15 câu của rag_samples và 3 câu "legit" của guardrails_samples (3 câu này chỉ dùng để chọn ngưỡng).
 //
 // Chạy từ gốc repo:

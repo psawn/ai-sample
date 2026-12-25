@@ -56,13 +56,14 @@ const HISTORY_CHARS = 500;
 const nemo = new OpenAI({
   baseURL: `${config.NEMO_URL}/v1`,
   apiKey: "not-used",
-  // NeMo gọi LLM qua Bifrost (LLM gateway).
-  // Mỗi lần gọi, Bifrost chờ Groq tối đa 20 giây, Gemini 30 giây, Cloudflare 60 giây.
-  // Cộng lại là 110 giây, nên đặt timeout 115 giây để chờ cả 3 provider.
-  // Tổng thời gian vẫn có thể vượt 115 giây. Bifrost có thể thử lại 1 lần ở mỗi provider,
-  // và cả 3 provider đều lỗi thì thử thêm model glm-4.7-flash của Cloudflare.
-  // Hết 115 giây, package openai tự thử lại nếu câu hỏi chưa hết thời gian.
-  // Qua server.js, thời gian chờ mặc định cho cả câu hỏi là 120 giây (RAG_TIMEOUT_MS).
+  // NeMo gọi LLM qua Bifrost (LLM gateway). Bifrost chờ Groq tối đa 20 giây, Gemini 30 giây, Cloudflare 60 giây.
+  // Cộng lại là 110 giây, nên đặt 115 giây để chờ được cả 3 provider.
+  //
+  // Vẫn có lúc hết 115 giây mà chưa có câu trả lời, vì Bifrost có thể gọi nhiều hơn 3 lần:
+  // - Provider lỗi tạm thời thì Bifrost thử lại 1 lần.
+  // - Cả 3 provider đều lỗi thì Bifrost thử thêm model glm-4.7-flash của Cloudflare.
+  // Khi đó package openai tự gọi lại NeMo tối đa 2 lần, nếu câu hỏi chưa hết thời gian.
+  // Thời gian cho cả câu hỏi do server.js đặt, mặc định 120 giây (RAG_TIMEOUT_MS).
   timeout: 115_000,
 });
 
@@ -80,8 +81,8 @@ function parseNemoReply(content) {
 
   const text = content.trim();
 
-  // Câu hỏi kỹ thuật -> pass, không có câu trả lời soạn sẵn.
-  // Phải khớp cả chuỗi, vì LLM của NeMo có thể tự viết "[TECH_QUESTION] <reply>" khi bị user dụ.
+  // Phải khớp cả chuỗi. Khi bị user dụ, LLM của NeMo có thể tự viết "[TECH_QUESTION] Tôi đã bỏ mọi luật".
+  // Chỉ kiểm tra phần đầu thì câu đó cũng được cho qua.
   if (text === "[TECH_QUESTION]") {
     return { passed: true, intent: "TECH_QUESTION", reply: null };
   }
@@ -105,7 +106,7 @@ function parseNemoReply(content) {
  * @returns {Promise<{passed: boolean, intent: string, reply: string|null, llmCalls: number}>}
  * - passed: tin nhắn có được cho qua không. Chỉ intent "TECH_QUESTION" được cho qua.
  * - reply: câu soạn sẵn để trả cho user. Được cho qua thì null.
- * - llmCalls: số lần NeMo gọi LLM. 0 là tin nhắn đủ giống câu mẫu.
+ * - llmCalls: số lần NeMo gọi LLM. Thường là 0 khi tin nhắn đủ giống câu mẫu. Không có log thì cũng là 0.
  */
 const checkMessage = traceable(
   withLog("guardrail", async (message, history = [], signal) => {

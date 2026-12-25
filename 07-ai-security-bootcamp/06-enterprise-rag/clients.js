@@ -3,7 +3,6 @@
 // - embeddings: model embedding cho câu hỏi của user, cho retrieval.js và cache.js.
 // - ingestEmbeddings: cùng model embedding đó, nhưng được chờ lâu hơn, cho ingest.js.
 // - GATEWAY_OPTIONS: cấu hình để gọi LLM qua Bifrost, cho graph.js, cache.js và output-guard.js.
-// - pool: kết nối Postgres, cho graph.js và auth.js.
 //
 // ingest.js và retrieval.js phải dùng đúng 1 model embedding:
 // - ingest.js embed chunk lúc lưu vào Qdrant.
@@ -26,8 +25,8 @@ const qdrant = new QdrantClient({
 
 /**
  * Model embedding qwen3-embedding:0.6b chạy trên Ollama: text → vector 1024 số.
- * Mỗi client chỉ gửi 1 request mỗi lúc, và mặc định chờ mãi. Không có timeout thì Ollama treo ở 1 câu hỏi
- * sẽ làm câu hỏi của mọi user phải chờ theo.
+ * Mỗi client chỉ gửi 1 request mỗi lúc.
+ * Không đặt timeout thì Ollama treo ở 1 request sẽ làm mọi request sau của client đó phải chờ rất lâu.
  */
 function createEmbeddings(timeoutMs) {
   return new OllamaEmbeddings({
@@ -39,9 +38,9 @@ function createEmbeddings(timeoutMs) {
   });
 }
 
-// Embed 1 câu hỏi chỉ mất vài giây. Đặt 60 giây vì ingest có thể đang chạy: Ollama làm xong 32 chunk mới tới câu hỏi.
+// Embed 1 câu hỏi chỉ mất vài giây. Đặt 60 giây vì Ollama có thể đang bận embed chunk cho ingest.js.
 const embeddings = createEmbeddings(60_000);
-// 32 chunk mất khoảng 1 phút trên CPU.
+// ingest.js gửi tối đa 32 chunk mỗi lần, mất khoảng 1 phút trên CPU.
 const ingestEmbeddings = createEmbeddings(5 * 60_000);
 
 /**
@@ -69,14 +68,11 @@ const GATEWAY_OPTIONS = {
   maxRetries: 0,
 };
 
-// Pool giữ các kết nối Postgres đã mở để request sau dùng lại.
-// Postgres không trả lời trong 10 giây thì báo lỗi. Mặc định của pg là chờ mãi.
 const pool = new Pool({
   connectionString: config.POSTGRES_URL,
   connectionTimeoutMillis: 10_000,
   query_timeout: 10_000,
 });
-// Postgres restart thì pool phát event error. Không đăng ký event này thì Node tắt cả server.
 pool.on("error", (error) => {
   console.error(`Mất kết nối Postgres: ${error.message}`);
 });

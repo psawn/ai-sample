@@ -40,7 +40,6 @@ function chunkLine(chunk, i) {
   return `${i + 1}. ${chunk.source}, chunk ${chunk.chunkIndex} (hạng Qdrant ${chunk.qdrantRank}, ${score})`;
 }
 
-// print(output, ...input): output là giá trị hàm trả về, input là các tham số của hàm.
 const STEPS = {
   history: {
     title: "đọc lịch sử chat từ Postgres",
@@ -146,7 +145,8 @@ const STEPS = {
       if (usage) {
         logInfo(`Token: ${usage.input_tokens} vào, ${usage.output_tokens} ra`);
       }
-      // In nguyên văn, trước khi normalizeCitations sửa citation. VD còn thấy "【1†L9-L13】" nếu LLM viết sai dạng.
+      // In nguyên văn, để thấy responder viết citation thế nào trước khi normalizeCitations sửa.
+      // VD "【1†L9-L13】" sẽ được sửa thành "[1]".
       logBlock("Câu trả lời LLM viết", answer.text);
     },
   },
@@ -202,12 +202,6 @@ const STEPS = {
   },
 };
 
-/**
- * Bọc 1 hàm để in log sau mỗi lần chạy. Kết quả và lỗi của hàm giữ nguyên.
- *
- * @param {string} name Tên bước trong STEPS. VD "exact_cache".
- * @param {Function} run Hàm async cần in log.
- */
 function withLog(name, run) {
   const { title, print } = STEPS[name];
   return async (...input) => {
@@ -227,7 +221,6 @@ function withLog(name, run) {
   };
 }
 
-/** In dòng cuối của 1 câu hỏi: tổng thời gian và các bước đã đi qua. */
 function logTotal(plan, ms) {
   logStep(`XONG sau ${formatMs(ms)}`);
   logInfo(plan.join(" → "));

@@ -1,19 +1,22 @@
 // =======================================================================
 // TEST LUỒNG CỦA GRAPH: câu hỏi đi đúng node, LLM nhận đúng phần lịch sử chat, câu trả lời có đúng nguồn.
-// Có cả test lúc gặp lỗi, hết thời gian, và test user nào được dùng hội thoại nào.
+// Có cả test lúc gặp lỗi và hết thời gian.
 //
 // Từ cần biết:
-// - Bifrost giả: server HTTP chạy trong file này, thay cho Bifrost thật nên không tốn request Groq.
-//   - Gọi planner (gpt-oss-20b): trả intent mà test đặt trước cho câu hỏi.
-//   - Gọi responder (gpt-oss-120b): trả biến llmAnswer, mặc định là "Câu trả lời của LLM [1]".
-//   - Gọi output guardrail (gpt-oss-20b): trả biến checkReply, mặc định là category "SAFE".
-//   - Request gửi planner và responder được ghi vào mảng requests, để test xem LLM đã nhận những gì.
-//     Request gửi output guardrail được ghi riêng vào mảng outputChecks.
+// - planner: LLM chọn intent (loại câu hỏi) và viết câu tìm tài liệu.
+// - responder: LLM viết câu trả lời.
+// - output guardrail: LLM kiểm tra câu trả lời trước khi gửi cho user.
+// - Bifrost giả: server HTTP chạy trong file này, thay cho Bifrost thật nên không tốn request Groq. Bifrost giả trả cho:
+//     planner (gpt-oss-20b):           intent và compareQueries mà test đặt trước cho câu hỏi
+//     responder (gpt-oss-120b):        biến llmAnswer, mặc định là "Câu trả lời của LLM [1]"
+//     output guardrail (gpt-oss-20b):  biến checkReply, mặc định là category "SAFE"
+// - requests: các request đã gửi cho planner và responder, để test xem LLM đã nhận những gì.
+// - outputChecks: các request đã gửi cho output guardrail.
 //
-// Test này chỉ kiểm tra code chọn node. Intent do test đặt sẵn, nên test không cho biết prompt có tốt không.
-// Muốn kiểm tra prompt thì chạy guard.js và graph.js với LLM thật.
+// Câu trả lời của LLM do test đặt sẵn, nên test không cho biết prompt có tốt không.
+// Muốn kiểm tra prompt của planner và responder thì chạy graph.js với LLM thật.
 //
-// Cách chạy (cần Qdrant, Postgres, Ollama đang chạy):
+// Cách chạy (cần Qdrant đã ingest, Postgres, Ollama đang chạy):
 //   node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/graph.test.js
 // =======================================================================
 
@@ -95,8 +98,6 @@ const fakeBifrost = http.createServer(async (req, res) => {
   );
 });
 
-// Lần đầu load model rerank, process này có thể đứng hơn 5 giây. Mặc định server giả đóng kết nối sau 5 giây không có request.
-// Lần gọi LLM tiếp theo dùng lại kết nối đã đóng nên báo "Connection error". 0 là không tự đóng.
 fakeBifrost.keepAliveTimeout = 0;
 
 let graph;
@@ -128,13 +129,11 @@ beforeEach(() => {
   threadId = `test-${crypto.randomUUID()}`;
 });
 
-// Kết nối Postgres còn mở thì process không tự thoát.
 after(() => {
   fakeBifrost.close();
   setImmediate(() => process.exit());
 });
 
-/** Chạy 1 test trong hội thoại riêng, xong thì xóa hội thoại để không hiện trong sidebar. */
 function testThread(name, run) {
   test(name, async (t) => {
     try {
@@ -538,7 +537,7 @@ testThread(
 testThread("câu hỏi cũ không có câu trả lời: không gửi cho LLM", async () => {
   const answer = "x".repeat(3000);
   await graph.saveTurn(threadId, "Hỏi 1", answer);
-  // Graph lỗi ở planner, nên lịch sử chat chỉ có câu hỏi.
+  // Test không đặt intent cho "Hỏi 2", nên graph lỗi ở planner. Lượt 2 chỉ có câu hỏi, không có câu trả lời.
   await assert.rejects(graph.ask("Hỏi 2", threadId));
   requests = [];
   intents[TRANSLATE] = "conversational";
@@ -587,7 +586,6 @@ testThread(
     await graph.saveTurn(threadId, "Hỏi 1", "Đáp 1");
     assert.equal(await graph.claimThread(threadId, "an"), false);
     await graph.deleteThread(threadId);
-    // Hội thoại mới thì nhận được, và chủ cũ hỏi tiếp được khi đã có tin nhắn.
     assert.equal(await graph.claimThread(threadId, "an"), true);
     await graph.saveTurn(threadId, "Hỏi 1", "Đáp 1");
     assert.equal(await graph.claimThread(threadId, "an"), true);
@@ -645,8 +643,8 @@ test("Groq hết request trong ngày: báo lỗi luôn, không chờ gọi lại
   assert.equal(calls, 1);
 });
 
-// Từ câu thứ 2, planner xếp nhầm câu ngoài phạm vi thì code không chặn được.
-// Lúc đó chỉ còn luật trong system prompt. Test này giữ cho 2 prompt không bị mất luật đó.
+// Từ câu thứ 2, planner xếp nhầm câu ngoài phạm vi thì câu đó có thể đi tới responder.
+// Test này giữ cho 2 system prompt của responder không bị mất luật từ chối câu ngoài phạm vi.
 for (const intent of ["technical", "conversational"]) {
   testThread(
     `câu thứ 2 xếp nhầm vào ${intent}: prompt của responder có luật từ chối`,

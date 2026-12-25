@@ -1,16 +1,17 @@
 // =======================================================================
-// TEST CẢ LUỒNG QUA HTTP: gửi câu hỏi tới server.js thật, kiểm tra thứ tự cache → guardrail → graph,
-// 2 câu hỏi cùng lúc trong 1 hội thoại, lúc gặp lỗi, quyền của từng user và rate limit.
+// TEST CẢ LUỒNG QUA HTTP: gửi câu hỏi tới server.js thật, kiểm tra thứ tự các bước:
+//   exact cache → guardrail → semantic cache → graph
+// Có cả test 2 câu hỏi cùng lúc trong 1 hội thoại và lúc gặp lỗi.
 //
 // Từ cần biết:
 // - NeMo giả, Bifrost giả: 2 server HTTP chạy trong file này, nên không tốn request Groq.
 //   Câu trả lời của chúng do test đặt sẵn. Test này không cho biết prompt có tốt không.
-// - calls: các LLM đã được gọi trong lượt vừa rồi. VD ["guardrail", "planner", "responder"].
-//   Trúng cache thì mảng này phải thiếu "responder".
-// - cookies: cookie đăng nhập của 2 user mẫu an và binh. fetch của Node không tự giữ cookie như trình duyệt,
-//   nên test phải tự gửi kèm. Các test không nói rõ user thì dùng an.
+// - calls: các bước đã gọi LLM trong lượt vừa rồi, theo thứ tự. VD:
+//     trúng exact cache:     []
+//     trúng semantic cache:  ["guardrail", "semantic check"]
+//     chạy graph:            ["guardrail", "planner", "responder", "output check"]
 //
-// Cách chạy (cần Qdrant, Postgres, Redis, Ollama đang chạy):
+// Cách chạy (cần Qdrant đã ingest, Postgres, Redis, Ollama đang chạy). Test tự bật server.js ở cổng 8019:
 //   node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/server.test.js
 // =======================================================================
 
@@ -146,13 +147,11 @@ before(
       const response = await login(username, `${username}-demo`);
       cookies[username] = response.headers.get("set-cookie").split(";")[0];
     }
-    // Quên bật Redis thì kết nối thử lại mãi. Quá 60 giây thì test báo lỗi, không treo.
   },
   { timeout: 60_000 },
 );
 
 beforeEach(async () => {
-  // Cả file gửi hơn 10 câu trong 1 phút. Không xóa số đếm thì các test sau nhận lỗi 429.
   await redis.del(["rate:query:an", "rate:query:binh"]);
   nemoReply = PASSED;
   nemoDelay = undefined;
@@ -162,7 +161,6 @@ beforeEach(async () => {
 });
 
 after(async () => {
-  // Không phải hội thoại nào cũng của an. Gọi bằng user không phải chủ thì server trả 404 và không xóa gì.
   for (const id of threadIds) {
     await fetchAs("an", `/threads/${id}`, { method: "DELETE" });
     await fetchAs("binh", `/threads/${id}`, { method: "DELETE" });
@@ -209,7 +207,7 @@ function newThread() {
   return id;
 }
 
-/** Gửi 1 câu hỏi. plan là các bước đã chạy, VD ["Cache: exact hit", "Guardrail: skipped"]. */
+/** Gửi 1 câu hỏi. plan là các bước server trả về, gồm cả bước bị bỏ qua. VD ["Cache: exact hit", "Guardrail: skipped", "Graph: skipped"]. */
 async function ask(threadId, question, username = "an") {
   calls = [];
   const response = await fetchAs(username, "/query", {
@@ -227,7 +225,7 @@ async function getMessages(threadId) {
   return (await response.json()).messages;
 }
 
-/** Câu trả lời được lưu vào cache sau khi user đã nhận, nên phải chờ 1 chút mới thấy trong Redis. */
+/** Server trả lời user mà không chờ ghi cache xong, nên phải chờ 1 chút mới thấy trong Redis. */
 async function waitForCache(question, username = "an") {
   for (let i = 0; i < 50; i++) {
     if (await redis.exists(cacheKey(question, username))) return;
@@ -314,7 +312,7 @@ test("technical: lần đầu cache miss, lần sau trúng cache", async () => {
     "output check",
   ]);
 
-  // Câu thứ 2 cũng không được lưu. Chờ thêm 1 giây, vì cache được ghi sau khi user đã nhận câu trả lời.
+  // Câu tiếp theo cũng không được lưu. Chờ 1 giây rồi mới kiểm tra, vì server không chờ ghi cache xong mới trả lời.
   const followUp = `${FOLLOW_UP} ${crypto.randomUUID()}`;
   await ask(id, followUp);
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -408,7 +406,7 @@ test("output guardrail chặn: user nhận câu soạn sẵn, không lưu cache"
     (await getMessages(id)).map(({ guardrail }) => guardrail),
     ["OUTPUT_SECRET", "OUTPUT_SECRET"],
   );
-  // Chờ thêm 1 giây, vì cache được ghi sau khi user đã nhận câu trả lời.
+  // Chờ 1 giây rồi mới kiểm tra, vì server không chờ ghi cache xong mới trả lời.
   await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.equal(await redis.exists(cacheKey(question, "an")), 0);
 });
@@ -419,7 +417,7 @@ test("LLM không ghi citation nào thì không lưu cache", async () => {
   llmAnswer = "Câu trả lời không có nguồn";
   const result = await ask(newThread(), question);
   assert.equal(result.answer, llmAnswer);
-  // Chờ thêm 1 giây, vì cache được ghi sau khi user đã nhận câu trả lời.
+  // Chờ 1 giây rồi mới kiểm tra, vì server không chờ ghi cache xong mới trả lời.
   await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.equal(await redis.exists(cacheKey(question, "an")), 0);
 });
@@ -453,14 +451,12 @@ test("2 câu cùng lúc trong 1 hội thoại: câu sau và lệnh xóa nhận l
   assert.equal((await ask(id, FOLLOW_UP)).status, 409);
   const removed = await fetchAs("an", `/threads/${id}`, { method: "DELETE" });
   assert.equal(removed.status, 409);
-  // Hội thoại khác không bị ảnh hưởng. Câu này dừng ở NeMo giống câu đầu, nên chỉ cần không phải 409.
   const other = ask(newThread(), RANDOM);
 
   releaseNemo();
   assert.equal((await first).status, 200);
   assert.equal((await other).status, 200);
   assert.equal((await getMessages(id)).length, 2);
-  // Câu đầu xong thì hội thoại nhận câu mới bình thường.
   assert.equal((await ask(id, RANDOM)).status, 200);
 });
 
@@ -540,7 +536,6 @@ test("chưa đăng nhập, hoặc cookie giả: mọi API hội thoại, hỏi, 
 
 test("đăng ký: vào app được luôn, đăng nhập lại được, không thấy hội thoại của an", async (t) => {
   const username = `test-${crypto.randomUUID().slice(0, 8)}`;
-  // Session của user bị xóa theo, vì bảng sessions có ON DELETE CASCADE.
   t.after(() => pool.query("DELETE FROM users WHERE id = $1", [username]));
   nemoReply = BLOCKED;
   const threadOfAn = newThread();
@@ -585,11 +580,11 @@ test("2 người cùng lúc đăng ký 1 tên: chỉ 1 người được", async
 
 test("đăng ký sai quy tắc tên hoặc mật khẩu: báo lỗi 400", async () => {
   for (const [username, password] of [
-    ["An", "mat-khau-1"], // chữ hoa
-    ["a", "mat-khau-1"], // quá ngắn
-    ["bình", "mat-khau-1"], // có dấu
-    ["a:b", "mat-khau-1"], // ký tự lạ
-    ["ten-moi", "1234567"], // mật khẩu 7 ký tự
+    ["An", "mat-khau-1"],
+    ["a", "mat-khau-1"],
+    ["bình", "mat-khau-1"],
+    ["a:b", "mat-khau-1"],
+    ["ten-moi", "1234567"],
   ]) {
     assert.equal((await register(username, password)).status, 400, username);
   }
@@ -617,7 +612,6 @@ test("đăng xuất: cookie cũ không dùng lại được", async () => {
   assert.equal(after.status, 401);
 });
 
-/** Đăng nhập an bằng session riêng, rồi đổi hạn của session đó. VD interval "1 hour": còn 1 giờ. */
 async function loginWithExpiry(interval) {
   const setCookie = (await login("an", "an-demo")).headers.get("set-cookie");
   const cookie = setCookie.split(";")[0];
@@ -632,7 +626,7 @@ async function loginWithExpiry(interval) {
 
 test("session sắp hết hạn: gọi API thì được gia hạn 30 ngày", async () => {
   const { headers, setCookie, tokenHash } = await loginWithExpiry("1 hour");
-  assert.match(setCookie, /Max-Age=34560000/); // 400 ngày
+  assert.match(setCookie, /Max-Age=34560000/);
   assert.equal((await fetch(`${SERVER_URL}/me`, { headers })).status, 200);
   const { rows } = await pool.query(
     "SELECT expires_at > now() + interval '29 days' AS renewed FROM sessions WHERE token_hash = $1",
@@ -644,7 +638,6 @@ test("session sắp hết hạn: gọi API thì được gia hạn 30 ngày", as
 
 test("session đã hết hạn: trả 401, không được gia hạn", async () => {
   const { headers } = await loginWithExpiry("-1 second");
-  // Gọi 2 lần. Nếu lần đầu lỡ gia hạn thì lần sau sẽ trả 200.
   for (let i = 0; i < 2; i++) {
     assert.equal((await fetch(`${SERVER_URL}/me`, { headers })).status, 401);
   }
@@ -671,7 +664,6 @@ test("binh không thấy, không đọc, không hỏi tiếp, không xóa đư�
     [404, 404, 404],
   );
   assert.deepEqual(calls, []);
-  // Hội thoại của an còn nguyên 1 lượt.
   assert.equal((await getMessages(id)).length, 2);
 });
 
@@ -713,6 +705,5 @@ test("rate limit: câu thứ 11 của an nhận 429 và không gọi LLM, binh v
 });
 
 test("Redis tắt thì rate limit vẫn cho hỏi", async () => {
-  // File test không gọi connectCache, nên client Redis của cache.js ở đây chưa kết nối, giống như lúc Redis tắt.
   assert.deepEqual(await checkRateLimit("an"), { allowed: true });
 });

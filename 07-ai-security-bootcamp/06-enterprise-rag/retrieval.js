@@ -21,10 +21,12 @@
 //   Không so rerankScore với vectorScore, vì 2 loại điểm tính theo cách khác nhau.
 //
 // Luồng của retrieve(query):
-//   1. searchQdrant: lấy 15 point gần câu hỏi nhất. toChunk đổi mỗi point thành 1 chunk.
-//   2. rerank: chấm điểm 15 chunk. Điểm cao nhất dưới 0.01 thì trả [], coi như kho không có tài liệu phù hợp.
-//      Rerank lỗi thì bỏ qua bước này.
-//   3. Giữ 5 chunk đầu theo thứ tự của Qdrant.
+//   1. searchQdrant: lấy tối đa 15 point gần câu hỏi nhất. toChunk đổi mỗi point thành 1 chunk.
+//   2. rerank: chấm điểm từng chunk, rồi xét rerankScore cao nhất:
+//        dưới 0.01        → trả [], coi như kho không có tài liệu phù hợp
+//        từ 0.01 trở lên  → sang bước 3
+//        rerank bị lỗi    → vẫn sang bước 3
+//   3. Giữ 5 chunk đầu theo thứ tự của Qdrant, kể cả chunk có rerankScore dưới 0.01.
 //
 // Chạy trực tiếp file này: in kết quả của 3 bước trên cho từng câu hỏi mẫu.
 //   node 07-ai-security-bootcamp/06-enterprise-rag/retrieval.js
@@ -54,22 +56,21 @@ const SEARCH_LIMIT = 15;
 const TOP_K = 5;
 
 // MiniLM không phải LLM. MiniLM chỉ nhận cặp (câu hỏi, chunk) và trả ra 1 điểm (rerankScore).
-// Ở đây MiniLM chỉ dùng để loại câu lạc đề, tức câu hỏi mà kho không có tài liệu.
-// Không nên dùng model nhỏ như MiniLM để rerank chunk.
-// - Lý do: MiniLM là model yếu, chunk chứa đáp án mà dài thì dễ bị chấm điểm thấp.
-// - VD hỏi "parallelism dùng để làm gì?":
-//     Chunk có câu trả lời gồm code Python, lệnh docker, rồi mới tới dòng "parallelism: 2".
-//     Qdrant xếp chunk này hạng 2, MiniLM xếp hạng 14 -> out top 5.
-// Muốn rerank chunk thì dùng model lớn hơn:
+// - Dùng để loại câu lạc đề, tức câu hỏi mà kho không có tài liệu.
+// - Không nên dùng để xếp lại thứ tự chunk, vì chunk chứa đáp án mà dài thì dễ bị MiniLM chấm điểm thấp.
+//   VD hỏi "parallelism dùng để làm gì?". Chunk có đáp án gồm code Python, lệnh docker, rồi mới tới dòng "parallelism: 2".
+//   Qdrant xếp chunk này hạng 2. Nếu xếp lại theo điểm của MiniLM thì chunk tụt xuống hạng 14, và bị loại khỏi 5 chunk đưa cho LLM.
+//
+// Muốn xếp lại thứ tự chunk thì dùng model lớn hơn:
 // - Được gửi dữ liệu ra ngoài: gọi API, VD Voyage rerank-3, Cohere Rerank 5.
-// - Dữ liệu không được gửi ra ngoài: tự chạy bge-reranker-v2-m3 trên GPU.
-// App này chạy model bằng CPU, bge mất khoảng 10 giây cho mỗi câu hỏi. Vì vậy app không rerank, giữ thứ tự của Qdrant.
+// - Không được gửi dữ liệu ra ngoài: tự chạy bge-reranker-v2-m3 trên GPU.
+// App này chạy model bằng CPU, bge mất khoảng 10 giây cho mỗi câu hỏi. Vì vậy app giữ thứ tự của Qdrant.
 //
 // dtype: bản file ONNX cần tải. fp32 là bản gốc, chưa nén.
 const RERANK_MODEL = { name: "Xenova/ms-marco-MiniLM-L-6-v2", dtype: "fp32" };
 
-// Ngưỡng để loại câu lạc đề. 15 chunk có 15 điểm, lấy điểm cao nhất so với ngưỡng:
-//   ├── dưới 0.01       → kho không có tài liệu cho câu hỏi này → không lấy chunk nào
+// Ngưỡng để loại câu lạc đề. Mỗi chunk có 1 điểm, lấy điểm cao nhất so với ngưỡng:
+//   ├── dưới 0.01       → coi như kho không có tài liệu cho câu hỏi này → không lấy chunk nào
 //   └── từ 0.01 trở lên → kho có thể có tài liệu → lấy 5 chunk đầu theo vector search
 //
 // Đặt ngưỡng thấp để không từ chối oan câu có tài liệu. VD điểm cao nhất của 3 câu hỏi:
@@ -156,9 +157,9 @@ const rerank = traceable(
     });
     const [tokenizer, classifier] = await loadedModels[model.name];
 
-    // Tokenizer ghép câu hỏi với từng chunk thành 15 input, dạng [CLS] câu hỏi [SEP] chunk [SEP].
-    // padding: thêm token [PAD] để 15 input dài bằng nhau. Nhờ vậy chấm được trong 1 lần gọi model.
-    // truncation: input dài quá 512 token (giới hạn của model) thì bị cắt phần cuối chunk.
+    // Tokenizer ghép câu hỏi với từng chunk, mỗi cặp thành 1 input dạng [CLS] câu hỏi [SEP] chunk [SEP].
+    // padding: thêm token [PAD] để các input dài bằng nhau. Nhờ vậy chấm được trong 1 lần gọi model.
+    // truncation: input dài quá giới hạn của model (MiniLM là 512 token) thì bị cắt phần cuối chunk.
     const inputs = tokenizer(
       chunks.map(() => query),
       {
@@ -169,7 +170,7 @@ const rerank = traceable(
     );
     const { logits } = await classifier(inputs);
 
-    // logits.data là mảng 15 số, logits.data[i] là logit của chunks[i].
+    // logits.data[i] là logit của chunks[i].
     return chunks
       .map((chunk, i) => ({ ...chunk, rerankScore: sigmoid(logits.data[i]) }))
       .sort((a, b) => b.rerankScore - a.rerankScore);
@@ -201,8 +202,8 @@ async function retrieve(query) {
  *   1. retrieve từng query, mỗi query được tối đa 5 chunk.
  *   2. Lấy lần lượt chunk hạng 1 của từng query, rồi hạng 2... Chunk trùng thì bỏ qua. Đủ 5 chunk thì dừng.
  *
- * Chỉ tìm bằng câu "HPA khác VPA thế nào?" thì 5 chunk có định nghĩa HPA mà thiếu định nghĩa VPA.
- * Khi đó responder tự viết định nghĩa VPA, rồi ghi citation của 1 chunk không có ý đó.
+ * Chỉ tìm bằng câu "HPA khác VPA thế nào?" thì 5 chunk có thể có định nghĩa HPA mà thiếu định nghĩa VPA.
+ * Khi đó responder dễ tự viết định nghĩa VPA, rồi ghi citation của 1 chunk không có ý đó.
  */
 async function retrieveForComparison(queries) {
   const results = await Promise.all(queries.map((query) => retrieve(query)));

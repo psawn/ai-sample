@@ -18,7 +18,6 @@
   box-sizing: border-box;
 }
 
-/* Thuộc tính hidden chỉ là display: none mặc định của trình duyệt. Class có display: flex (VD .empty) sẽ đè lên. */
 [hidden] {
   display: none !important;
 }
@@ -54,8 +53,6 @@ svg {
   stroke-linejoin: round;
   flex-shrink: 0;
 }
-
-/* ===== ĐĂNG NHẬP ===== */
 
 .login {
   width: 300px;
@@ -99,8 +96,6 @@ svg {
   color: var(--accent);
   font-size: 14px;
 }
-
-/* ===== SIDEBAR ===== */
 
 .sidebar {
   width: 260px;
@@ -186,7 +181,6 @@ svg {
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  /* Ẩn bằng opacity, không dùng display: none, để hàng không đổi chiều rộng khi hover. */
   opacity: 0;
 }
 
@@ -236,8 +230,6 @@ svg {
   color: var(--text);
 }
 
-/* ===== KHUNG CHAT ===== */
-
 .main {
   flex: 1;
   min-width: 0;
@@ -248,11 +240,6 @@ svg {
 .messages {
   flex: 1;
   overflow-y: auto;
-  /*
-    Luôn chừa chỗ cho thanh cuộn.
-    Không chừa thì lúc mở "Nguồn" làm nội dung cao hơn khung, thanh cuộn hiện ra,
-    khung chat hẹp lại khoảng 15px và mọi tin nhắn bị đẩy sang trái.
-  */
   scrollbar-gutter: stable;
 }
 
@@ -381,7 +368,6 @@ svg {
   padding: 6px 10px;
 }
 
-/* Hàng "Các bước" và "Nguồn" dưới câu trả lời. */
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -404,7 +390,6 @@ svg {
   color: var(--text);
 }
 
-/* Rộng 100% để panel xuống dòng, nằm dưới 2 nút pill. */
 .panel {
   width: 100%;
   padding: 10px 14px;
@@ -442,7 +427,6 @@ svg {
   font-family: inherit;
 }
 
-/* 3 chấm nhảy lúc chờ câu trả lời. */
 .typing {
   display: inline-flex;
   gap: 4px;
@@ -475,8 +459,6 @@ svg {
     opacity: 1;
   }
 }
-
-/* ===== Ô NHẬP ===== */
 
 .composer {
   width: 100%;

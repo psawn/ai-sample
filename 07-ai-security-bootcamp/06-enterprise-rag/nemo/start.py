@@ -1,14 +1,9 @@
 # Lệnh khởi động của container nemo (docker-compose.yml gọi file này).
 #
-# 1. Gộp CA công ty vào CA mặc định của Python. CA là chứng chỉ gốc, dùng để kiểm tra kết nối HTTPS.
-#    Mạng công ty ký lại mọi kết nối HTTPS bằng CA riêng.
-#    Hiện chưa cần CA này: NeMo gọi LLM qua Bifrost và embed bằng Ollama, không gọi thẳng ra internet.
-#    Đổi model embedding sang Gemini thì cần. Thiếu CA đó thì gọi Gemini báo CERTIFICATE_VERIFY_FAILED.
-# 2. Bật NeMo server.
-# 3. Gửi thử "hello" để NeMo embed các câu mẫu trong rails.co ngay lúc khởi động.
+# 1. Bật NeMo server, rồi chờ tới khi server nhận được request.
+# 2. Gửi thử "hello" để NeMo embed các câu mẫu trong rails.co ngay lúc khởi động.
 #    Mặc định NeMo chờ tin nhắn đầu tiên mới embed. Nếu lúc đó Ollama đang tắt, mọi tin nhắn sau đều lỗi,
 #    kể cả khi Ollama đã chạy lại.
-# Bước nào thất bại thì thoát với mã 1, để Docker khởi động lại container và thử từ đầu.
 
 import glob
 import json
@@ -25,7 +20,6 @@ CA_FILE = "/tmp/ca.pem"
 SERVER_URL = "http://127.0.0.1:8000"
 
 with open(CA_FILE, "wb") as out:
-    # /certs trống (máy không ở mạng công ty) thì file chỉ chứa CA mặc định.
     for path in [certifi.where(), *glob.glob("/certs/*.pem")]:
         with open(path, "rb") as ca:
             out.write(ca.read() + b"\n")
@@ -39,7 +33,6 @@ server = subprocess.Popen(
         "OPENAI_API_KEY": os.environ.get("GEMINI_API_KEY", ""),
     },
 )
-# docker stop gửi SIGTERM cho file này. Không chuyển tiếp thì Docker phải chờ 10 giây rồi mới tắt được.
 signal.signal(signal.SIGTERM, lambda *_: server.terminate())
 
 

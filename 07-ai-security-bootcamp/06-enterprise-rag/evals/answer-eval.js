@@ -10,7 +10,7 @@
 // - retrieved chunk: các chunk graph tìm được và đưa cho responder, tối đa 5 chunk.
 // - citation: số thứ tự chunk mà responder ghi sau mỗi ý.
 //   VD responder ghi "Dùng CronJob để chạy job định kỳ [2]". [2] là citation, nghĩa là ý này lấy từ retrieved chunk thứ 2.
-// - judge: LLM chấm câu trả lời. Ở đây là mistral-small-3.1-24b trên Cloudflare, gọi qua Bifrost.
+// - judge: LLM chấm câu trả lời là mistral-small-3.1-24b trên Cloudflare, gọi qua Bifrost.
 //   Judge khác họ model với responder (gpt-oss), vì LLM hay chấm cao câu do chính nó hoặc model cùng họ viết.
 // - claim, statement: judge tách câu trả lời thành từng ý rồi chấm từng ý, để biết ý nào sai.
 //     claim: ý tách ra để chấm Faithfulness và Citation. Judge hỏi: chunk có ý này không?
@@ -24,14 +24,29 @@
 //   Faithfulness phát hiện ý không có căn cứ trong chunk. Answer relevancy phát hiện ý lạc đề.
 // - truths: bản tóm tắt chunk do judge tự viết. Khi chấm Faithfulness, judge so claim với truths, không so với chunk gốc.
 // - verdict: kết luận của judge cho từng ý. reason là lý do judge kết luận như vậy.
-//     Faithfulness:     "yes" truths có ý này, "no" truths nói ngược lại, "idk" truths không nhắc tới
-//     Answer relevancy: "yes" đúng trọng tâm, "no" lạc đề, "idk" không trả lời thẳng nhưng là thông tin bổ trợ
-//     Context recall:   "yes" chunk có đủ thông tin của câu này trong reference, "no" chunk không có
-//     Citation:         "yes" trích đúng chunk, "no" trích sai chunk, thiếu citation, hoặc judge không đưa ra được bằng chứng
+//     Faithfulness (chấm từng claim):
+//       "yes": truths có ý này
+//       "no":  truths nói ngược lại
+//       "idk": truths không nhắc tới
+//     Answer relevancy (chấm từng statement):
+//       "yes": đúng trọng tâm
+//       "no":  lạc đề
+//       "idk": không trả lời thẳng câu hỏi, nhưng là thông tin bổ trợ
+//     Context recall (chấm từng câu trong reference):
+//       "yes": chunk có đủ thông tin của câu này
+//       "no":  chunk không có đủ
+//     Citation (chấm từng claim):
+//       "yes": trích đúng chunk
+//       "no":  trích sai chunk, thiếu citation, hoặc judge không đưa ra được bằng chứng
 //
-// 5 metric, mỗi câu thường gọi judge 8 lần:
+// 5 metric, mỗi câu thường gọi judge 8 lần. Mỗi lần gọi là 1 bước khác nhau, làm xong các bước mới ra 1 điểm:
 //   Faithfulness (3 lần):     câu trả lời có đúng với retrieved chunk không?
+//     Lần 1: judge tóm tắt retrieved chunk thành truths.
+//     Lần 2: judge tách câu trả lời thành các claim.
+//     Lần 3: judge so các claim với truths, rồi trả verdict cho từng claim.
 //   Answer relevancy (2 lần): câu trả lời có đúng trọng tâm câu hỏi không?
+//     Lần 1: judge tách câu trả lời thành các statement.
+//     Lần 2: judge so các statement với câu hỏi, rồi trả verdict cho từng statement.
 //   Correctness (1 lần):      câu trả lời có cùng ý với reference không?
 //   Context recall (1 lần):   retrieved chunk có đủ thông tin của reference không?
 //   Citation (1 lần):         mỗi ý có trích dẫn đúng chunk không? Metric tự viết, ở helpers/citation-metric.js.
@@ -48,9 +63,8 @@
 //
 // Chạy từ gốc repo:
 //   node 07-ai-security-bootcamp/06-enterprise-rag/evals/answer-eval.js                    → chấm cả 15 câu
-//   node 07-ai-security-bootcamp/06-enterprise-rag/evals/answer-eval.js --ids 1            → chỉ chấm câu 1, để thử
 //   node 07-ai-security-bootcamp/06-enterprise-rag/evals/answer-eval.js --ids 1,4,7,10,13  → câu đầu của mỗi chủ đề
-// --ids: id của câu trong golden (1–15), cách nhau bằng dấu phẩy, không có dấu cách. VD --ids 2,5,9.
+// --ids: id của câu trong golden (1–15), cách nhau bằng dấu phẩy, không có dấu cách.
 //   Golden có 5 chủ đề, mỗi chủ đề 3 câu liền nhau: câu 1–3, câu 4–6...
 // Cần Qdrant (đã ingest), Postgres, Bifrost, Ollama và data/golden_dataset.json (README, mục "Chuẩn bị").
 // Ngoài judge, mỗi câu thường gọi LLM của app thêm 3 lần: planner, responder và output guardrail. Không có retrieved chunk thì chỉ gọi planner.
@@ -251,7 +265,7 @@ async function runGraph(sample) {
       documents: state.documents,
     };
   } finally {
-    // Không xóa thì hội thoại chạy thử hiện trong sidebar của trang chat.
+    // Xóa hội thoại chạy thử, để dữ liệu thử không tích lại trong Postgres.
     await deleteThread(threadId);
   }
 }

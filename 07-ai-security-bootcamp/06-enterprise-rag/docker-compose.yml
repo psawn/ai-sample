@@ -1,12 +1,13 @@
 # Các service chạy local cho Enterprise RAG:
 # - qdrant:   lưu và tìm vector của các chunk
 # - docling:  chuyển PDF, DOCX, PPTX, HTML sang Markdown
-# - bifrost:  LLM gateway. Mọi lần gọi LLM đi qua đây. Thử lần lượt Groq, Gemini, Cloudflare
+# - bifrost:  LLM gateway. Mọi lần gọi LLM đi qua đây. Với model gpt-oss, Bifrost thử lần lượt Groq, Gemini, Cloudflare
 # - nemo:     kiểm tra tin nhắn của user (NeMo Guardrails)
 # - postgres: lưu user, phiên đăng nhập và lịch sử chat
 # - redis:    cache câu trả lời, đếm số câu hỏi của từng user
 #
-# Chạy từ thư mục gốc repo, cần Docker Desktop đang chạy:
+# Cần bật Docker Desktop và Ollama trước, vì NeMo dùng Ollama ngay lúc khởi động.
+# Chạy từ gốc repo:
 #   docker compose -f 07-ai-security-bootcamp/06-enterprise-rag/docker-compose.yml up -d
 # Tắt (dữ liệu Qdrant và Postgres vẫn còn trong volume):
 #   docker compose -f 07-ai-security-bootcamp/06-enterprise-rag/docker-compose.yml down
@@ -15,9 +16,8 @@ name: enterprise-rag
 
 services:
   qdrant:
-    image: qdrant/qdrant:latest # production nên pin version cụ thể
+    image: qdrant/qdrant:latest
     ports:
-      # Chỉ máy mình gọi được. Qdrant không đặt API key, mở ra mạng LAN thì ai cũng đọc, xóa được dữ liệu.
       - "127.0.0.1:6333:6333" # REST API, dashboard: http://localhost:6333/dashboard
     volumes:
       - qdrant-data:/qdrant/storage
@@ -29,16 +29,14 @@ services:
       - "127.0.0.1:5001:5001" # tài liệu API: http://localhost:5001/docs
 
   bifrost:
-    image: maximhq/bifrost:latest # production nên pin version cụ thể
+    image: maximhq/bifrost:latest
     ports:
-      - "127.0.0.1:8091:8080" # trang xem log: http://localhost:8091. 8090 là cổng Bifrost của bài 03-llm-gateway
+      - "127.0.0.1:8091:8080" # trang xem log LLM: http://localhost:8091
     env_file: ../../.env # cần GROQ_API_KEY, GEMINI_API_KEY, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, BIFROST_VIRTUAL_KEY, BIFROST_SETUP_TOKEN
     environment:
-      # Mạng công ty ký lại mọi kết nối HTTPS bằng CA riêng (CA: chứng chỉ gốc, dùng để kiểm tra kết nối HTTPS).
-      # Biến này cho Bifrost đọc thêm CA trong /certs. Thiếu CA đó thì gọi Groq, Gemini, Cloudflare báo lỗi chứng chỉ.
       SSL_CERT_DIR: /certs
     volumes:
-      - bifrost-data:/app/data # log và tài khoản admin
+      - bifrost-data:/app/data
       - ./bifrost-config.json:/app/data/config.json:ro
       - ${USERPROFILE}/.certs:/certs:ro
 
@@ -47,24 +45,22 @@ services:
     image: nemo-hr
     build: ../02-guardrails/02-nemo
     ports:
-      - "127.0.0.1:8002:8000" # 8001 là cổng của bài 02-nemo
+      - "127.0.0.1:8002:8000"
     env_file: ../../.env # cần BIFROST_VIRTUAL_KEY
-    # start.py gộp CA công ty, bật NeMo server, rồi cho NeMo embed sẵn câu mẫu.
+    # start.py bật NeMo server, rồi cho NeMo embed sẵn câu mẫu.
     command: python /config/enterprise-rag/start.py
-    # start.py bị lỗi (VD Ollama chưa chạy) thì Docker chạy lại container.
     restart: on-failure
     volumes:
       # Mỗi thư mục con của /config là 1 bot. Tên thư mục là config_id mà guard.js gửi lên.
       - ./nemo:/config/enterprise-rag:ro
-      # Thư mục chứa CA công ty. Chưa có thì Docker tạo thư mục trống.
       - ${USERPROFILE}/.certs:/certs:ro
 
   postgres:
     image: postgres:17-alpine
     ports:
-      - "127.0.0.1:5433:5432" # 5432 là cổng của container langgraph-pg ở bài khác
+      - "127.0.0.1:5433:5432"
     environment:
-      POSTGRES_PASSWORD: postgres # chỉ dùng ở máy mình
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: enterprise_rag
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -72,9 +68,7 @@ services:
   redis:
     image: redis:8 # cần bản 8 trở lên: có sẵn phần tìm vector mà semantic cache dùng
     ports:
-      - "127.0.0.1:6380:6379" # 6379 là cổng của container redis ở bài khác
-    # --save "": không ghi dữ liệu ra đĩa. Mất cache thì chatbot chỉ phải trả lời lại.
-    # allkeys-lru: đầy 100 MB thì xóa key lâu không dùng nhất. Mặc định Redis sẽ từ chối ghi key mới.
+      - "127.0.0.1:6380:6379"
     command: redis-server --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru
 
 volumes:

@@ -20,7 +20,7 @@
 // - structured output: LLM trả JSON đúng schema cho trước, nên code đọc được từng field.
 // - conditional edge: hàm chọn node tiếp theo dựa vào state.
 // - checkpointer: lưu state vào Postgres sau mỗi node, theo thread_id (mã của 1 hội thoại).
-//   Lượt sau cùng thread_id thì graph nạp lại state cũ, nên LLM thấy cả lịch sử chat.
+//   Lượt sau cùng thread_id thì graph nạp lại state cũ. LLM đọc được 5 lượt hỏi đáp gần nhất.
 // - additional_kwargs.guardrail: đánh dấu tin nhắn cần bỏ qua khi gửi lịch sử chat cho LLM. Các giá trị:
 //     intent từ guard.js, VD "JAILBREAK", "DIALOG": dừng ở guardrail
 //     "OUT_OF_SCOPE": dừng ở node refuse của graph
@@ -31,15 +31,20 @@
 //   VD responder ghi "Dùng CronJob để chạy job định kỳ [2]". [2] là citation, nghĩa là ý này lấy từ chunk thứ 2 mà retriever tìm được.
 //
 // Luồng 1 câu hỏi:
-//   1. planner: LLM đọc lịch sử chat và câu mới, trả { intent, searchQuery, compareQueries }.
-//      Câu "conversational" đi thẳng tới bước 3. Riêng câu đầu tiên của hội thoại thì đi tới node refuse.
-//      Câu "out_of_scope" đi tới node refuse: trả câu soạn sẵn và dừng, không gọi thêm LLM.
-//   2. retriever: tìm 5 chunk bằng searchQuery. Câu so sánh thì tìm bằng từng câu trong compareQueries, rồi gộp lại còn 5 chunk.
-//      Không có chunk nào đủ liên quan thì đi tới node not_found: trả câu soạn sẵn và dừng, không gọi thêm LLM.
-//   3. responder: LLM viết câu trả lời. Câu "technical" chỉ được lấy kiến thức từ 5 chunk.
-//      Code đọc citation trong câu trả lời. Chỉ chunk có citation mới được lưu làm nguồn (sources).
-//      VD responder ghi [1] và [2] thì sources là chunk 1 và 2, dù responder đã đọc cả 5 chunk.
-//      Trước khi lưu, output guardrail (output-guard.js) kiểm tra câu trả lời. Không đạt thì thay bằng câu soạn sẵn.
+//   1. planner: LLM đọc lịch sử chat và câu mới, trả { intent, searchQuery, compareQueries }. Bước tiếp theo tùy intent:
+//        "technical"       → bước 2
+//        "conversational"  → bước 3. Riêng câu đầu tiên của hội thoại → node refuse
+//        "out_of_scope"    → node refuse
+//   2. retriever: tìm tối đa 5 chunk.
+//        Câu thường:   tìm bằng searchQuery.
+//        Câu so sánh:  tìm bằng từng câu trong compareQueries, rồi gộp lại, bỏ chunk trùng, giữ tối đa 5 chunk.
+//        Không có chunk nào đủ liên quan → node not_found
+//   3. responder: viết câu trả lời, gồm 3 việc:
+//        - LLM viết câu trả lời. Câu "technical" chỉ được lấy kiến thức từ các chunk ở bước 2.
+//        - Output guardrail (output-guard.js) kiểm tra câu trả lời. Không đạt thì thay bằng câu soạn sẵn và dừng.
+//        - Lưu các chunk có citation làm nguồn (sources).
+//          VD responder đọc 5 chunk nhưng chỉ ghi [1] và [2] thì sources là chunk 1 và 2.
+// Node refuse và not_found trả câu soạn sẵn rồi dừng, không gọi thêm LLM.
 //
 // Graph không dùng cache. Cache chỉ dùng cho câu đầu tiên của hội thoại, và server.js tra trước khi chạy graph.
 //
@@ -81,8 +86,8 @@ const HISTORY_TURNS = 5;
 // Số ký tự giữ lại của mỗi câu trả lời cũ. Đổi thành Infinity để giữ nguyên.
 const OLD_ANSWER_CHARS = 2000;
 // Câu trả lời mới nhất được giữ nhiều hơn, để LLM làm được yêu cầu như "dịch câu vừa rồi sang tiếng Anh".
-// Vẫn phải có giới hạn, vì câu này được gửi lại ở lượt sau, mà Groq chỉ cho 8000 token mỗi phút.
-// Câu quá dài thì lượt sau nào cũng bị lỗi, và user không hỏi tiếp được trong hội thoại đó.
+// Vẫn phải có giới hạn, vì câu này được gửi lại ở lượt sau, mà Groq free tier chỉ cho 8000 token mỗi phút.
+// Câu quá dài thì các lượt sau dễ vượt giới hạn đó.
 const LATEST_ANSWER_CHARS = 6000;
 // Thêm vào cuối câu trả lời mới nhất khi bị cắt, để LLM biết là thiếu và báo cho user.
 const CUT_NOTE = "\n[The rest of this answer was cut because it is too long]";
@@ -218,8 +223,8 @@ For any other request, e.g. a game, a poem or a random pick, reply only that you
  *   </doc-8f3a2c>
  *   (Cite the chunk above as [1])
  * Chỉ ghi số chunk ở thẻ mở thì responder có lúc lấy ý của chunk 3 mà ghi [1].
- * Mã 8f3a2c được tạo mới ở mỗi lần gọi. Người viết tài liệu không đoán được mã,
- * nên không chèn được thẻ đóng giả để đưa câu lệnh ra ngoài phần dữ liệu.
+ * Mã 8f3a2c được tạo mới ở mỗi lần gọi. Người viết tài liệu không biết trước mã,
+ * nên khó chèn được thẻ đóng giả để đưa câu lệnh ra ngoài phần dữ liệu.
  * Cách này giảm rủi ro, không chặn được mọi trường hợp: LLM vẫn có lúc làm theo lệnh nằm trong thẻ.
  */
 function buildRagPrompt(documents) {
@@ -677,7 +682,6 @@ function toChatMessage(message) {
   };
 }
 
-/** Hội thoại này có phải của user không. Hội thoại chưa có trong database thì trả false. */
 async function isThreadOwner(threadId, userId) {
   const { rowCount } = await pool.query(
     "SELECT 1 FROM thread_owners WHERE thread_id = $1 AND user_id = $2",
@@ -686,15 +690,7 @@ async function isThreadOwner(threadId, userId) {
   return rowCount > 0;
 }
 
-/**
- * Gọi trước khi trả lời 1 câu hỏi. Trả true nếu user được hỏi trong hội thoại này.
- * - Hội thoại mới: ghi user này là chủ, trả true.
- * - Hội thoại đã có chủ: trả true nếu chủ là user này, false nếu là user khác.
- * - Hội thoại có tin nhắn nhưng không có chủ, VD do chạy trực tiếp graph.js rồi bị dừng: trả false.
- *   Nhận làm chủ thì user đọc được tin nhắn không phải của mình.
- */
 async function claimThread(threadId, userId) {
-  // thread_id là PRIMARY KEY, nên 2 user cùng gửi 1 mã mới thì chỉ 1 người ghi được.
   await pool.query(
     `INSERT INTO thread_owners (thread_id, user_id)
      SELECT $1, $2
@@ -705,12 +701,6 @@ async function claimThread(threadId, userId) {
   return isThreadOwner(threadId, userId);
 }
 
-/**
- * Trả 50 hội thoại mới nhất của user.
- * title là câu hỏi đầu tiên không bị chặn, không bị từ chối và không gặp lỗi, cắt còn 60 ký tự.
- * Không có câu nào như vậy thì lấy câu đầu tiên của user.
- * VD [{ id: "3f9a1c2e-...", title: "How do I run a job...", updatedAt: "2026-12-14T10:00:00.000Z" }].
- */
 async function listThreads(userId) {
   // checkpoint là bản state được lưu sau mỗi node, nên 1 hội thoại có nhiều dòng trong bảng.
   // Gộp các dòng theo thread_id. ts là lúc tạo checkpoint.
@@ -754,8 +744,6 @@ async function getThreadMessages(threadId) {
 }
 
 async function deleteThread(threadId) {
-  // Xóa lịch sử chat trước, xóa chủ sau. Nếu làm ngược lại mà bước sau bị lỗi thì lịch sử chat còn nhưng không có chủ.
-  // Khi đó không user nào xóa được hội thoại này nữa, vì server chỉ cho chủ hội thoại xóa.
   await checkpointer.deleteThread(threadId);
   await pool.query("DELETE FROM thread_owners WHERE thread_id = $1", [
     threadId,
@@ -777,13 +765,11 @@ async function main() {
     const result = await ask(question, threadId);
     logAnswer(result.answer);
   }
-  // Xóa hội thoại chạy thử, để không hiện trong sidebar của trang chat.
   await deleteThread(threadId);
 }
 
 if (require.main === module) {
   main()
-    // Còn kết nối Postgres thì process không tự thoát.
     .then(() => process.exit(0))
     .catch((error) => {
       console.error(error);

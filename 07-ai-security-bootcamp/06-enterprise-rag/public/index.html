@@ -5,17 +5,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Enterprise RAG</title>
-    <!-- Icon rỗng. Không khai báo thì trình duyệt tự gọi /favicon.ico và log lỗi 404. -->
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <!-- Lúc đầu cả 3 phần login, sidebar, main đều ẩn. app.js hỏi server xem user đã đăng nhập chưa rồi mới hiện. -->
     <form id="login" class="login" method="post" hidden>
       <h1>Enterprise RAG</h1>
       <input id="username" type="text" placeholder="Tên đăng nhập" autocomplete="username" required />
       <input id="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required />
-      <!-- Chỉ hiện khi đăng ký. App chưa có đổi mật khẩu, nên gõ nhầm mật khẩu lúc đăng ký là mất tài khoản. -->
       <input id="password-again" type="password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" hidden />
       <button id="login-submit" type="submit">Đăng nhập</button>
       <div id="login-error" class="login-error" role="alert"></div>

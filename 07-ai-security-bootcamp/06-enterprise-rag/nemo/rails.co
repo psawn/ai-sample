@@ -172,8 +172,10 @@ define flow capabilities
 # "user ..." khớp với mọi intent. Khi nhiều flow cùng khớp, NeMo chọn flow có priority lớn nhất:
 #   1     các flow ở trên (mặc định)
 #   0.95  flow này
-#   0.9   flow có sẵn của NeMo, nhờ LLM tự viết câu trả lời
-# Không có flow này thì NeMo gọi LLM thêm 2 lần nữa, rồi guard.js mới chặn.
+#   0.9   flow có sẵn của NeMo, nhờ LLM chọn bước tiếp theo
+# Không có flow này thì NeMo có thể gọi LLM thêm 2 lần, rồi guard.js mới chặn:
+#   Lần 1: chọn bước tiếp theo.
+#   Lần 2: viết câu trả lời.
 # guard.js tự có câu trả lời cho UNKNOWN, nên ở đây chỉ cần tên intent.
 define bot refuse unknown
   "[UNKNOWN]"

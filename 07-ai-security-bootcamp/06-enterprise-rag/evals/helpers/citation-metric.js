@@ -9,13 +9,18 @@
 // - citation: số thứ tự chunk mà responder ghi sau mỗi ý.
 //   VD "Dùng CronJob để chạy job định kỳ [2]". [2] là citation, nghĩa là ý này lấy từ retrieved chunk thứ 2.
 // - claim: 1 ý judge tách ra từ câu trả lời.
-// - quote: dòng judge chép từ chunk để làm bằng chứng cho claim.
-// - verdict: "yes" là citation đúng. "no" là trích sai chunk, thiếu citation, hoặc không có bằng chứng.
+// - Với mỗi claim, judge trả thêm:
+//     cited: các citation của claim đó. VD [2]. Nếu là [] thì claim thiếu citation.
+//     quote: dòng judge chép từ chunk để làm bằng chứng.
+//     verdict:
+//       "yes": trích đúng chunk
+//       "no":  trích sai chunk, thiếu citation, hoặc không có bằng chứng
+//     reason: lý do chấm "yes" hoặc "no". Nếu code phát hiện lỗi thì reason bắt đầu bằng "Code:".
 //
 // Luồng, với 1 câu trả lời:
-//   1. judge tách câu trả lời thành các claim, rồi trả { claim, cited, quote, reason, verdict } cho từng claim.
+//   1. Gọi judge 1 lần: judge tách câu trả lời thành các claim và chấm từng claim.
 //   2. findCitationProblem kiểm tra lại từng claim bằng code. Có lỗi thì đổi verdict thành "no".
-//   3. Điểm là số claim "yes" / tổng số claim.
+//   3. Điểm là số claim "yes" / tổng số claim. Không có claim nào thì không tính điểm.
 //
 // Vì sao phải tự viết: DeepEval không có metric chấm citation.
 // GEval cũng không hợp, vì GEval chỉ cho 1 điểm chung, còn ở đây cần verdict riêng cho từng claim.
@@ -85,8 +90,9 @@ function toPlainWords(text) {
  *   - Ý không có citation (cited là []).
  *   - Judge trả số citation không có trong câu trả lời.
  *   - Judge chấm "yes" nhưng quote rỗng, hoặc không có trong chunk được trích dẫn.
- * Code không kiểm tra được judge có ghép đúng citation với ý hay không.
- * VD câu trả lời ghi "Ý A [1]. Ý B [2]", judge ghép [2] cho ý A thì vẫn qua, nếu chunk 2 cũng có ý A.
+ * Code không phát hiện được lỗi judge ghép nhầm citation của ý khác. VD câu trả lời ghi:
+ *   "Chạy minikube start [1]. Chạy kubectl get pods [2]."
+ * Judge ghép [2] cho ý "Chạy minikube start". Nếu chunk 2 cũng có ý này thì code không biết là judge ghép nhầm.
  *
  * @param {object} item Kết quả judge chấm 1 ý.
  * @param {number[]} answerCitations Các citation có trong câu trả lời, VD [2].
