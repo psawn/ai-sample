@@ -491,7 +491,11 @@ async function main() {
   if (results.length > 0) printSummary(results, resultsPath);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { TEST_CASES, classify, formatRatio };
