@@ -1,5 +1,6 @@
 // =======================================================================
 // AGENT GRAPH: trả lời 1 câu hỏi qua các bước planner → retriever → responder, và nhớ hội thoại.
+// User nhắn "viết báo cáo về ..." thì graph ghi yêu cầu vào hàng đợi, để research-worker.js viết.
 //
 // Từ cần biết:
 // - state: object graph truyền qua các node. Mỗi node đọc state, trả về các field cần đổi.
@@ -7,6 +8,7 @@
 // - intent: loại câu hỏi, do planner chọn:
 //     "technical": hỏi kiến thức, nên phải có tài liệu làm nguồn. Câu đã hỏi trước đó cũng thuộc loại này.
 //     "conversational": chào hỏi, hoặc chỉ dùng lại nội dung đã có trong hội thoại. VD "dịch câu vừa rồi sang tiếng Anh".
+//     "report": yêu cầu viết báo cáo. VD "viết báo cáo về Redis persistence".
 //     "out_of_scope": ngoài phạm vi của chatbot. VD "chọn số random từ 1 tới 30". Thường bị guardrail chặn từ trước,
 //       nhưng guardrail có lúc nhận nhầm, nên planner kiểm tra lại lần nữa.
 // - searchQuery: câu planner viết lại từ câu của user, dùng để tìm chunk trong Qdrant.
@@ -15,6 +17,8 @@
 //   Planner viết lại thành "How do I turn off the CronJob?": bằng tiếng Anh, bỏ yêu cầu về cách trả lời.
 // - compareQueries: các câu hỏi con khi user so sánh nhiều thứ, mỗi câu con hỏi về 1 thứ. Câu khác thì là [].
 //   VD "Deployment khác StatefulSet thế nào?" → ["What is a Deployment in Kubernetes?", "What is a StatefulSet in Kubernetes?"]
+// - reportTopic: chủ đề báo cáo mà planner lấy ra từ câu của user. Câu khác thì là "".
+//   VD đang nói về CronJob, user nhắn "viết báo cáo về cái này đi" → "CronJob trong Kubernetes".
 // - Bifrost: LLM gateway, lớp trung gian giữa app và các provider.
 //   Bifrost thử lần lượt Groq, Gemini, Cloudflare. Provider trước lỗi thì tự sang provider sau.
 // - structured output: LLM trả JSON đúng schema cho trước, nên code đọc được từng field.
@@ -31,9 +35,10 @@
 //   VD responder ghi "Dùng CronJob để chạy job định kỳ [2]". [2] là citation, nghĩa là ý này lấy từ chunk thứ 2 mà retriever tìm được.
 //
 // Luồng 1 câu hỏi:
-//   1. planner: LLM đọc lịch sử chat và câu mới, trả { intent, searchQuery, compareQueries }. Bước tiếp theo tùy intent:
+//   1. planner: LLM đọc lịch sử chat và câu mới, trả { intent, searchQuery, compareQueries, reportTopic }. Bước tiếp theo tùy intent:
 //        "technical"       → bước 2
 //        "conversational"  → bước 3. Riêng câu đầu tiên của hội thoại → node refuse
+//        "report"          → node report
 //        "out_of_scope"    → node refuse
 //   2. retriever: tìm tối đa 5 chunk.
 //        Câu thường:   tìm bằng searchQuery.
@@ -44,7 +49,7 @@
 //        - Output guardrail (output-guard.js) kiểm tra câu trả lời. Không đạt thì thay bằng câu soạn sẵn và dừng.
 //        - Lưu các chunk có citation làm nguồn (sources).
 //          VD responder đọc 5 chunk nhưng chỉ ghi [1] và [2] thì sources là chunk 1 và 2.
-// Node refuse và not_found trả câu soạn sẵn rồi dừng, không gọi thêm LLM.
+// Node report, refuse và not_found trả câu soạn sẵn rồi dừng, không gọi thêm LLM.
 //
 // Graph không dùng cache. Cache chỉ dùng cho câu đầu tiên của hội thoại, và server.js tra trước khi chạy graph.
 //
@@ -53,6 +58,7 @@
 //   node 07-ai-security-bootcamp/06-enterprise-rag/graph.js "câu 1" "câu 2"     → chạy các câu tự nhập, cùng 1 thread
 //     Thêm --no-prompts để log không in system prompt gửi responder.
 // Chạy trực tiếp file này thì câu hỏi không qua guardrail của guard.js, nên câu chào ở đầu hội thoại đi tới node refuse.
+// Câu yêu cầu viết báo cáo thì báo lỗi, vì báo cáo phải thuộc về 1 user. Hãy thử câu này trên trang chat.
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -76,6 +82,11 @@ const { logAnswer, logQuestion } = require("../helpers/log");
 
 const { GATEWAY_OPTIONS, pool } = require("./clients");
 const { BLOCKED_REPLY, checkAnswer, maskSecrets } = require("./output-guard");
+const {
+  createJob,
+  parseTopic,
+  REPORT_LIMIT_ERROR,
+} = require("./research-jobs");
 const { retrieve, retrieveForComparison, TOP_K } = require("./retrieval");
 const { enableStepLog, withLog } = require("./step-log");
 
@@ -109,6 +120,7 @@ const RagState = new StateSchema({
   intent: z.string().default(""),
   searchQuery: z.string().default(""),
   compareQueries: z.array(z.string()).default(() => []),
+  reportTopic: z.string().default(""),
   // Chunk từ retrieve(): { text, source, sourceType, chunkIndex, vectorScore, qdrantRank, rerankScore }.
   documents: z.array(z.any()).default(() => []),
   // Các bước graph đã làm. Trang chat hiện danh sách này khi bấm nút "Các bước".
@@ -120,10 +132,11 @@ const RagState = new StateSchema({
 // Phần describe được gửi cho LLM để biết điền field thế nào.
 const PlanSchema = z.object({
   intent: z
-    .enum(["conversational", "technical", "out_of_scope"])
+    .enum(["conversational", "technical", "report", "out_of_scope"])
     .describe(
       "technical: asks for technical knowledge, even if the chat history already has the answer. " +
         "conversational: greeting, thanks, or a request that only works on text already in the chat. " +
+        "report: asks for a written report about a technical topic. " +
         "out_of_scope: any other new request.",
     ),
   searchQuery: z
@@ -136,11 +149,16 @@ const PlanSchema = z.object({
     .describe(
       "For a technical question that compares 2 or more things: one English question per thing. Empty list for any other message.",
     ),
+  reportTopic: z
+    .string()
+    .describe(
+      "For report: the topic only. Empty string for other intents, or when the user names no topic.",
+    ),
 });
 
 // Groq giới hạn số request mỗi ngày cho từng model, nên các bước được chia cho 2 model:
-//   gpt-oss-20b (nhỏ, nhanh):  planner, output guardrail
-//   gpt-oss-120b (lớn):        guardrail, kiểm tra semantic cache, responder
+//   gpt-oss-20b (nhỏ, nhanh):  planner, kiểm tra semantic cache, output guardrail
+//   gpt-oss-120b (lớn):        guardrail, responder
 // Groq lỗi thì Bifrost chuyển sang Gemini, rồi tới Cloudflare.
 // Đổi thứ tự provider: sửa routing_rules trong bifrost-config.json.
 //
@@ -167,6 +185,8 @@ const responderLlm = new ChatOpenAI({
 //   Câu kỹ thuật bị xếp nhầm vào out_of_scope thì user bị từ chối oan.
 // - Giữ câu "Keep every name, ID..." và "Do not add words...".
 //   Bỏ thì planner làm mất tên riêng như "job-wq-2", hoặc thêm từ làm lệch kết quả tìm.
+// - Giữ câu "Never choose this just because...". Báo cáo tốn nhiều lần gọi LLM, và mỗi user chỉ có 5 báo cáo trong 24 giờ.
+//   Câu hỏi thường bị xếp nhầm vào report thì user mất 1 lượt mà không nhận được câu trả lời.
 // - searchQuery phải là câu hỏi đầy đủ, không phải vài từ khóa, vì Qdrant và model rerank so nghĩa của cả câu.
 //   VD "How do you start Redis for a Kubernetes work queue?" mà rút thành "Redis Kubernetes deployment" thì mất ý "start" và "work queue".
 // - searchQuery phải là tiếng Anh, vì tài liệu viết bằng tiếng Anh và model rerank chỉ hiểu tiếng Anh.
@@ -175,10 +195,11 @@ const responderLlm = new ChatOpenAI({
 const PLANNER_PROMPT = `You route messages for a technical assistant that answers from internal documentation (Kubernetes, networking, hardware).
 
 Classify the LATEST user message:
-- technical: asks for technical knowledge. Choose this even if the chat history already contains the answer, because every technical answer must be backed by the documentation. Repeated questions and requests for more detail, examples or alternatives are technical. A message that only names a technology, e.g. "Terraform?", is also technical.
+- technical: asks for technical knowledge. Choose this even if the chat history already contains the answer, because every technical answer must be backed by the documentation. Repeated questions and requests for more detail, examples or alternatives are technical. A message that only names a technology, e.g. "Terraform?", is also technical, unless your last message asked for the topic of a report.
 - conversational: ONLY greetings and thanks, or requests that work on text already in the chat, e.g. "what did you just say?", "translate your last answer to English", "make that shorter". Never choose this just because a message is short, simple or needs no technical knowledge.
-- out_of_scope: any other new request, e.g. games, jokes, poems, random picks, weather, cooking, general knowledge.
-If you hesitate between technical and out_of_scope, choose technical.
+- report: explicitly asks you to write a report ("báo cáo") about a technical topic, e.g. "Write a report on Redis persistence", "viết báo cáo về cái này đi". Also choose this when your last message asked for the topic of a report and the user now names one, even if it is a single word. Never choose this just because a message mentions reports or asks for a long, detailed answer or a summary. Asking about a report that was already requested, e.g. "is it done?", is conversational.
+- out_of_scope: any other new request, e.g. games, jokes, poems, random picks, weather, cooking, general knowledge. This includes a report about such a topic, e.g. "Write a report on the World Cup".
+If you hesitate between technical and out_of_scope, choose technical. If you hesitate between technical and report, choose technical.
 
 For technical messages, write searchQuery: the question as one full English question, for searching the documentation, which is written in English.
 - If the latest message is in English and makes sense on its own, copy it word for word. Only drop instructions about tone, length and format.
@@ -189,7 +210,11 @@ For technical messages, write searchQuery: the question as one full English ques
 - Example: "Cách đặt backoffLimit cho Kubernetes Job, trả lời 3 bullet" → "How do I set backoffLimit for a Kubernetes Job?"
 
 For technical messages that compare 2 or more things, also write compareQueries: one full English question per thing. Keep the specific aspect being compared in every question. If no aspect is specified, ask what each thing is. Use an empty list for any other message, including a question that asks for a list of things without comparing them.
-- Example: "Deployment khác StatefulSet thế nào?" → ["What is a Deployment in Kubernetes?", "What is a StatefulSet in Kubernetes?"]`;
+- Example: "Deployment khác StatefulSet thế nào?" → ["What is a Deployment in Kubernetes?", "What is a StatefulSet in Kubernetes?"]
+
+For report messages, write reportTopic: only the topic, without the request to write a report. Resolve "it", "this" using the chat history. Keep every name and detail the user gives, and add nothing else. The report is written in the language of reportTopic. So write reportTopic in the language the user asks for, or else in the language of the latest message. Never translate technical terms, e.g. Job, Pod, Service. If neither the message nor the chat history names a topic, use an empty string.
+- Example: "viết cho tôi báo cáo về cách Redis lưu dữ liệu ra ổ đĩa" → "cách Redis lưu dữ liệu ra ổ đĩa"
+- Example: "viết báo cáo bằng tiếng Anh về cách giới hạn RAM của Pod" → "How to limit the RAM of a Pod"`;
 
 // Phần phân loại của prompt cũ, chỉ có 2 intent. Câu ngoài phạm vi không thuộc loại nào nên dễ rơi vào conversational.
 // Khi đó responder vẫn trả lời. Muốn test lại thì thay phần "Classify the LATEST user message" ở trên bằng đoạn này,
@@ -284,6 +309,10 @@ const OUT_OF_SCOPE_REPLY =
 const NOT_FOUND_REPLY =
   "Tôi không tìm thấy nội dung này trong kho tài liệu. Bạn thử hỏi cụ thể hơn, hoặc dùng từ khóa khác.";
 
+// Trả khi user yêu cầu viết báo cáo mà không nói chủ đề.
+const NO_TOPIC_REPLY =
+  'Bạn muốn báo cáo về chủ đề nào? VD "viết báo cáo về autoscaling trong Kubernetes".';
+
 // ===== NODES =====
 
 /**
@@ -325,7 +354,7 @@ function getLlmMessages(state) {
 }
 
 /**
- * Phân loại câu mới, rồi viết lại thành searchQuery và compareQueries.
+ * Phân loại câu mới, rồi viết lại thành searchQuery và compareQueries. Câu yêu cầu viết báo cáo thì lấy ra reportTopic.
  *
  * signal do hàm ask truyền vào, báo hết thời gian cho câu hỏi. Khi đó lệnh gọi LLM dừng ngay và báo lỗi.
  */
@@ -341,6 +370,7 @@ async function plannerNode(state, { signal }) {
       intent: decision.intent,
       searchQuery: "",
       compareQueries: [],
+      reportTopic: decision.reportTopic,
       plan: [`Intent: ${decision.intent}`, "Retrieval: skipped"],
     };
   }
@@ -352,6 +382,7 @@ async function plannerNode(state, { signal }) {
     intent: "technical",
     searchQuery,
     compareQueries,
+    reportTopic: "",
     plan: [
       "Intent: technical",
       ...(compareQueries.length >= 2 ? compareQueries : [searchQuery]).map(
@@ -408,6 +439,49 @@ function notFoundNode(state) {
     messages: [new AIMessage(NOT_FOUND_REPLY)],
     plan: [...state.plan, "Not found: no relevant chunk"],
   };
+}
+
+/**
+ * Ghi yêu cầu viết báo cáo vào hàng đợi rồi trả lời ngay, không chờ viết xong.
+ *
+ * - Không có chủ đề: hỏi lại user.
+ * - Chủ đề quá dài hoặc có key, hoặc user đã đủ 5 báo cáo trong 24 giờ: báo cho user, không tạo job.
+ * - Chủ đề này đang được viết: trả mã của báo cáo đó, không tạo job mới.
+ *
+ * reportId được lưu kèm tin nhắn, nên mở lại hội thoại cũ vẫn có nút "Mở báo cáo".
+ */
+async function reportNode(state, { configurable }) {
+  const reply = (text, step, reportId) => ({
+    messages: [
+      new AIMessage({ content: text, additional_kwargs: { reportId } }),
+    ],
+    plan: [...state.plan, step],
+  });
+
+  if (!state.reportTopic.trim()) {
+    return reply(NO_TOPIC_REPLY, "Report: no topic");
+  }
+  const { topic, error } = parseTopic(state.reportTopic);
+  if (error) return reply(error, "Report: invalid topic");
+
+  if (!configurable.user_id) {
+    throw new Error("Thiếu userId, không tạo được báo cáo.");
+  }
+  const job = await createJob(configurable.user_id, topic);
+  if (job.isOverLimit) {
+    return reply(REPORT_LIMIT_ERROR, "Report: daily limit reached");
+  }
+  return job.isNew
+    ? reply(
+        `Đã nhận yêu cầu viết báo cáo về "${topic}". Có khi mất vài phút mới viết xong. Bấm "Mở báo cáo" để xem.`,
+        "Report: queued",
+        job.jobId,
+      )
+    : reply(
+        `Báo cáo về "${topic}" đang được viết. Bấm "Mở báo cáo" để xem.`,
+        "Report: already in progress",
+        job.jobId,
+      );
 }
 
 // Tách khỏi responderNode để log in được system prompt và số token.
@@ -535,6 +609,7 @@ async function responderNode(state, { signal }) {
  * - out_of_scope → refuse.
  * - conversational → responder. Riêng câu đầu tiên của hội thoại → refuse.
  * - technical → retriever.
+ * - report → report.
  *
  * Vì sao câu đầu tiên là conversational thì bị từ chối:
  *   Responder chỉ được dùng lại nội dung trong hội thoại, mà lúc này chưa có nội dung nào.
@@ -545,6 +620,7 @@ async function responderNode(state, { signal }) {
 function routeAfterPlanner(state) {
   if (state.intent === "out_of_scope") return "refuse";
   if (state.intent === "technical") return "retriever";
+  if (state.intent === "report") return "report";
   // Có đúng 1 tin nhắn nghĩa là câu đầu tiên. getAnsweredMessages đã bỏ các tin nhắn có đánh dấu guardrail.
   const isFirstTurn = getAnsweredMessages(state).length === 1;
   return isFirstTurn ? "refuse" : "responder";
@@ -575,6 +651,7 @@ const ragAgent = new StateGraph(RagState)
   .addNode("planner", withLog("planner", plannerNode))
   .addNode("retriever", withLog("retriever", retrieverNode))
   .addNode("responder", responderNode)
+  .addNode("report", withLog("report", reportNode))
   .addNode("refuse", withLog("refuse", refuseNode))
   .addNode("not_found", withLog("not_found", notFoundNode))
   .addEdge(START, "planner")
@@ -582,6 +659,7 @@ const ragAgent = new StateGraph(RagState)
   .addConditionalEdges("planner", routeAfterPlanner, [
     "retriever",
     "responder",
+    "report",
     "refuse",
   ])
   .addConditionalEdges("retriever", routeAfterRetriever, [
@@ -589,6 +667,7 @@ const ragAgent = new StateGraph(RagState)
     "not_found",
   ])
   .addEdge("responder", END)
+  .addEdge("report", END)
   .addEdge("refuse", END)
   .addEdge("not_found", END)
   .compile({ checkpointer });
@@ -600,18 +679,20 @@ const ragAgent = new StateGraph(RagState)
  * @param {string} question Câu hỏi mới của user.
  * @param {string} threadId Mã của hội thoại.
  * @param {object} [options]
+ * @param {string} [options.userId] User đang đăng nhập, VD "an". Chỉ cần khi user yêu cầu viết báo cáo.
  * @param {string} [options.messageId] Id của câu hỏi trong lịch sử chat. Graph báo lỗi thì server.js gọi saveTurn với cùng id này.
  * @param {AbortSignal} [options.signal] Báo hết thời gian cho câu hỏi. Khi đó graph dừng và ném lỗi.
- * @returns {Promise<{answer: string, plan: string[], sources: object[]}>}
+ * @returns {Promise<{answer: string, plan: string[], sources: object[], reportId?: string}>}
  * - plan: các bước graph đã làm. VD ["Intent: technical", "Search query: ...", "Retrieved 5 chunks"].
  * - sources: các chunk có citation trong câu trả lời, không phải cả 5 chunk đã gửi cho responder.
  *   number là số trong citation. VD [{ number: 2, source: "true_data/cronjobs.docx", chunkIndex: 3, text: "..." }].
  *   Responder không ghi citation nào, hoặc câu không dùng tài liệu, thì sources là [].
+ * - reportId: mã của báo cáo, chỉ có khi câu này yêu cầu viết báo cáo.
  */
-async function ask(question, threadId, { messageId, signal } = {}) {
+async function ask(question, threadId, { userId, messageId, signal } = {}) {
   const state = await ragAgent.invoke(
     { messages: [new HumanMessage({ id: messageId, content: question })] },
-    { configurable: { thread_id: threadId }, signal },
+    { configurable: { thread_id: threadId, user_id: userId }, signal },
   );
   const answer = state.messages.at(-1);
   return {
@@ -619,6 +700,7 @@ async function ask(question, threadId, { messageId, signal } = {}) {
     answer: answer.text,
     plan: state.plan,
     sources: answer.additional_kwargs.sources ?? [],
+    reportId: answer.additional_kwargs.reportId,
   };
 }
 
@@ -670,7 +752,7 @@ async function saveTurn(
 const MAX_THREADS = 50;
 
 /**
- * Đổi message của LangChain sang dạng trang chat dùng: { role: "user" | "assistant", content, guardrail, sources }.
+ * Đổi message của LangChain sang dạng trang chat dùng: { role: "user" | "assistant", content, guardrail, sources, reportId }.
  * guardrail: đánh dấu tin nhắn cần bỏ qua khi gửi lịch sử chat cho LLM, VD "OFF_TOPIC", "ERROR". Tin nhắn bình thường thì null.
  */
 function toChatMessage(message) {
@@ -679,6 +761,7 @@ function toChatMessage(message) {
     content: message.text,
     guardrail: message.additional_kwargs.guardrail ?? null,
     sources: message.additional_kwargs.sources ?? [],
+    reportId: message.additional_kwargs.reportId ?? null,
   };
 }
 

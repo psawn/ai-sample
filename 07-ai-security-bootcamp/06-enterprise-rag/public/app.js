@@ -19,21 +19,37 @@ const els = {
   messageList: document.getElementById("message-list"),
   empty: document.getElementById("empty"),
   threadList: document.getElementById("thread-list"),
+  reportList: document.getElementById("report-list"),
+  writeReport: document.getElementById("write-report"),
   question: document.getElementById("question"),
   send: document.getElementById("send"),
   composer: document.getElementById("composer"),
   file: document.getElementById("file"),
   uploadStatus: document.getElementById("upload-status"),
+  composerHint: document.getElementById("composer-hint"),
 };
+
+const COMPOSER_HINT = els.composerHint.textContent;
 
 const THREAD_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 const TRASH_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>';
 
+const REPORT_HASH = "report-";
+const REPORT_ID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const REPORT_POLL_MS = 3000;
+const REPORT_STATUS = {
+  queued: "Đang chờ tới lượt viết...",
+  running: "Đang tìm nguồn và viết, có khi mất vài phút...",
+};
+const REPORT_STATUS_LABEL = { queued: "đang chờ", running: "đang viết", failed: "lỗi" };
+
 let currentThreadId = null;
+let currentReportId = null;
 let busy = false;
 let viewVersion = 0;
 let registering = false;
+let reportTimer;
 
 function createEl(tag, className, text) {
   const node = document.createElement(tag);
@@ -59,6 +75,12 @@ function updateEmptyState() {
 
 function updateSendButton() {
   els.send.disabled = busy || els.question.value.trim() === "";
+  els.writeReport.disabled = els.send.disabled;
+}
+
+function setHint(text = COMPOSER_HINT, isError = false) {
+  els.composerHint.textContent = text;
+  els.composerHint.classList.toggle("error", isError);
 }
 
 function addUserMessage(text) {
@@ -81,7 +103,7 @@ function showTyping(answer) {
   answer.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
 }
 
-function addMeta(row, steps, sources) {
+function addMeta(row, steps, sources, reportId) {
   const meta = createEl("div", "meta");
   const panel = createEl("div", "panel");
   panel.hidden = true;
@@ -106,9 +128,15 @@ function addMeta(row, steps, sources) {
           const item = createEl("details", "chunk");
           // number khớp với citation trong câu trả lời, VD [2]. chunkIndex là vị trí của chunk trong file gốc.
           // Danh sách chỉ có chunk được trích dẫn, nên number có thể nhảy từ [1] tới [4].
-          item.appendChild(
-            createEl("summary", "", `[${chunk.number}] ${chunk.source} · chunk ${chunk.chunkIndex}`),
-          );
+          const name = chunk.name ?? `${chunk.source} · chunk ${chunk.chunkIndex}`;
+          item.appendChild(createEl("summary", "", `[${chunk.number}] ${name}`));
+          if (chunk.url) {
+            const link = createEl("a", "", chunk.url);
+            link.href = chunk.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            item.appendChild(link);
+          }
           item.appendChild(createEl("pre", "", chunk.text));
           wrap.appendChild(item);
         }
@@ -117,7 +145,7 @@ function addMeta(row, steps, sources) {
     });
   }
 
-  if (tabs.length === 0) return;
+  if (tabs.length === 0 && !reportId) return;
 
   const buttons = tabs.map((tab) => {
     const button = createEl("button", "pill", tab.label);
@@ -136,6 +164,13 @@ function addMeta(row, steps, sources) {
     });
     return button;
   });
+
+  if (reportId) {
+    const open = createEl("button", "pill", "Mở báo cáo");
+    open.type = "button";
+    open.addEventListener("click", () => openReport(reportId));
+    buttons.unshift(open);
+  }
 
   meta.append(...buttons, panel);
   row.appendChild(meta);
@@ -236,14 +271,127 @@ async function refreshThreads() {
   }
 }
 
+async function refreshReports() {
+  const jobs = await api("/research");
+  els.reportList.replaceChildren();
+  if (jobs.length === 0) {
+    els.reportList.appendChild(createEl("div", "thread-empty", "Chưa có báo cáo nào."));
+    return;
+  }
+  for (const job of jobs) {
+    const row = createEl("div", job.id === currentReportId ? "thread active" : "thread");
+    const label = REPORT_STATUS_LABEL[job.status];
+    const open = createEl("button", "thread-open", label ? `(${label}) ${job.topic}` : job.topic);
+    open.type = "button";
+    open.title = job.topic;
+    open.addEventListener("click", () => openReport(job.id));
+    row.appendChild(open);
+    els.reportList.appendChild(row);
+  }
+  clearTimeout(reportTimer);
+  if (jobs.some((job) => job.status in REPORT_STATUS)) {
+    reportTimer = setTimeout(() => {
+      refreshReports().catch((error) => console.error(error));
+    }, REPORT_POLL_MS);
+  }
+}
+
+function showReport(row, answer, job) {
+  if (job.status === "failed") {
+    row.classList.add("error");
+    answer.textContent = "Không viết được báo cáo này. Bạn thử gửi lại chủ đề.";
+    return;
+  }
+  answer.innerHTML = renderMarkdown(job.report);
+  if (job.outcome === "unverified") {
+    answer.prepend(
+      createEl(
+        "div",
+        "report-note",
+        "Báo cáo này chưa được đối chiếu từng câu với nguồn. Hãy tự kiểm tra trước khi dùng.",
+      ),
+    );
+  }
+  addMeta(row, [], job.sources);
+}
+
+async function openReport(jobId) {
+  if (busy) return;
+  const version = ++viewVersion;
+  currentThreadId = null;
+  currentReportId = jobId;
+  history.replaceState(null, "", `#${REPORT_HASH}${jobId}`);
+  els.messageList.replaceChildren();
+  refreshLists();
+  let row;
+  let answer;
+  let lastStatus;
+  try {
+    while (true) {
+      const job = await api(`/research/${jobId}`);
+      if (version !== viewVersion) return;
+      if (!answer) {
+        addUserMessage(job.topic);
+        ({ row, answer } = addAssistantMessage());
+      }
+      if (lastStatus && job.status !== lastStatus) refreshLists();
+      lastStatus = job.status;
+      if (job.status === "done" || job.status === "failed") {
+        showReport(row, answer, job);
+        return;
+      }
+      showTyping(answer);
+      answer.append(createEl("div", "report-note", REPORT_STATUS[job.status]));
+      await new Promise((resolve) => setTimeout(resolve, REPORT_POLL_MS));
+      if (version !== viewVersion) return;
+    }
+  } catch (error) {
+    if (version !== viewVersion || !els.login.hidden) return;
+    if (!answer) ({ row, answer } = addAssistantMessage());
+    row.classList.add("error");
+    answer.textContent = `${error.message} Tải lại trang để thử lại.`;
+  }
+}
+
+function refreshLists() {
+  refreshThreads().catch((error) => console.error(error));
+  refreshReports().catch((error) => console.error(error));
+}
+
+els.writeReport.addEventListener("click", async () => {
+  const typed = els.question.value;
+  const topic = typed.trim();
+  if (!topic || busy) return;
+  busy = true;
+  updateSendButton();
+  setHint("Đang kiểm tra chủ đề...");
+  let jobId;
+  try {
+    const data = await api("/research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic }),
+    });
+    jobId = data.job_id;
+    if (els.question.value === typed) els.question.value = "";
+    setHint();
+  } catch (error) {
+    setHint(error.message, true);
+  }
+  busy = false;
+  autoGrow();
+  if (jobId) await openReport(jobId);
+});
+
 function startNewChat() {
   if (busy) return;
   viewVersion++;
   currentThreadId = crypto.randomUUID();
+  currentReportId = null;
   history.replaceState(null, "", location.pathname);
   els.messageList.replaceChildren();
   updateEmptyState();
-  for (const row of els.threadList.querySelectorAll(".thread.active")) {
+  for (const row of els.sidebar.querySelectorAll(".thread.active")) {
     row.classList.remove("active");
   }
   els.question.focus();
@@ -259,11 +407,12 @@ async function openThread(threadId) {
     if (version !== viewVersion) return;
     if (!els.login.hidden) return;
     startNewChat();
-    await refreshThreads();
+    refreshLists();
     return;
   }
   if (version !== viewVersion) return;
   currentThreadId = threadId;
+  currentReportId = null;
   history.replaceState(null, "", `#${threadId}`);
   els.messageList.replaceChildren();
   for (const message of data.messages) {
@@ -273,12 +422,12 @@ async function openThread(threadId) {
       const { row, answer } = addAssistantMessage();
       answer.innerHTML = renderMarkdown(message.content);
       if (message.guardrail === "ERROR") row.classList.add("error");
-      addMeta(row, [], message.sources);
+      addMeta(row, [], message.sources, message.reportId);
     }
   }
   updateEmptyState();
   scrollToBottom();
-  await refreshThreads();
+  refreshLists();
 }
 
 async function removeThread(threadId, title) {
@@ -298,6 +447,8 @@ async function removeThread(threadId, title) {
 
 async function sendQuestion(question) {
   if (busy) return;
+  setHint();
+  if (!currentThreadId) startNewChat();
   busy = true;
   viewVersion++;
   updateSendButton();
@@ -314,7 +465,7 @@ async function sendQuestion(question) {
       body: JSON.stringify({ q: question, thread_id: currentThreadId }),
     });
     answer.innerHTML = renderMarkdown(data.answer);
-    addMeta(row, data.thought_process, data.sources);
+    addMeta(row, data.thought_process, data.sources, data.report_id);
     history.replaceState(null, "", `#${currentThreadId}`);
   } catch (error) {
     row.classList.add("error");
@@ -324,7 +475,7 @@ async function sendQuestion(question) {
       autoGrow();
     }
   }
-  refreshThreads().catch((error) => console.error(error));
+  refreshLists();
 
   busy = false;
   updateSendButton();
@@ -396,12 +547,15 @@ async function start() {
   els.sidebar.hidden = false;
   els.main.hidden = false;
 
-  const hashThreadId = location.hash.slice(1);
-  if (THREAD_ID_PATTERN.test(hashThreadId)) {
-    await openThread(hashThreadId);
+  const hash = location.hash.slice(1);
+  const reportId = hash.startsWith(REPORT_HASH) ? hash.slice(REPORT_HASH.length) : "";
+  if (REPORT_ID_PATTERN.test(reportId)) {
+    await openReport(reportId);
+  } else if (THREAD_ID_PATTERN.test(hash)) {
+    await openThread(hash);
   } else {
     startNewChat();
-    await refreshThreads();
+    refreshLists();
   }
 }
 

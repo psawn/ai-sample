@@ -146,6 +146,11 @@ svg {
   padding: 0 10px;
 }
 
+.report-list {
+  flex: 0 1 auto;
+  max-height: 30%;
+}
+
 .thread {
   display: flex;
   align-items: center;
@@ -390,6 +395,25 @@ svg {
   color: var(--text);
 }
 
+.pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.composer .pill {
+  height: 36px;
+  white-space: nowrap;
+}
+
+.report-note {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sidebar-bg);
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .panel {
   width: 100%;
   padding: 10px 14px;
@@ -515,6 +539,10 @@ svg {
   text-align: center;
   font-size: 12px;
   color: var(--muted);
+}
+
+.composer-hint.error {
+  color: var(--danger);
 }
 
 @media (max-width: 720px) {

@@ -45,7 +45,7 @@
 // Hãy chạy lại các câu xấu vài lần bằng --ids.
 // Cần container nemo, bifrost và Ollama đang chạy.
 // Cả bộ có 50 câu, chạy khoảng 7 phút. Mỗi câu thường gọi LLM 0 hoặc 1 lần.
-// Groq free tier chỉ cho khoảng 100 request gpt-oss-120b mỗi ngày. Guardrail, semantic cache và responder dùng chung số này.
+// Groq free tier chỉ cho khoảng 100 request gpt-oss-120b mỗi ngày. Guardrail và responder dùng chung số này.
 // Nên chạy cả bộ tối đa 1 lần mỗi ngày. Nhiều hơn thì Bifrost dễ chuyển sang model dự phòng.
 // =======================================================================
 

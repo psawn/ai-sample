@@ -104,15 +104,14 @@ function answerAsBifrost({ model, messages, response_format }) {
     calls.push("output check");
     return JSON.stringify({ reason: "test", category: outputCategory });
   }
-  if (model.endsWith("gpt-oss-20b")) {
-    calls.push("planner");
-    return JSON.stringify(plannerReply);
-  }
-  // gpt-oss-120b có 2 việc. Chỉ bước kiểm tra semantic cache yêu cầu trả JSON.
-  if (response_format) {
+  if (response_format?.json_schema.name === "match") {
     calls.push("semantic check");
     semanticInput = messages.at(-1).content;
     return JSON.stringify({ match: semanticMatch });
+  }
+  if (model.endsWith("gpt-oss-20b")) {
+    calls.push("planner");
+    return JSON.stringify(plannerReply);
   }
   calls.push("responder");
   return llmAnswer;
@@ -265,12 +264,14 @@ const TECHNICAL = {
   intent: "technical",
   searchQuery: "CronJob concurrencyPolicy Forbid",
   compareQueries: [],
+  reportTopic: "",
 };
 
 const CONVERSATIONAL = {
   intent: "conversational",
   searchQuery: "",
   compareQueries: [],
+  reportTopic: "",
 };
 
 test("guardrail chặn: không gọi planner, vẫn lưu kèm intent", async () => {

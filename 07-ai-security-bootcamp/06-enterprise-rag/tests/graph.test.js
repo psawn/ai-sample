@@ -78,6 +78,7 @@ const fakeBifrost = http.createServer(async (req, res) => {
       intent: intents[question],
       searchQuery: question,
       compareQueries: compareQueries[question] ?? [],
+      reportTopic: "",
     });
   }
   res.setHeader("Content-Type", "application/json");
@@ -223,6 +224,25 @@ testThread(
     }
   },
 );
+
+testThread("yêu cầu báo cáo mà không có chủ đề: hỏi lại user", async () => {
+  const request = "viết báo cáo đi";
+  intents[request] = "report";
+  const result = await graph.ask(request, threadId);
+  assert.match(result.answer, /về chủ đề nào/);
+  assert.equal(result.reportId, undefined);
+  assert.equal(responderCalls().length, 0);
+
+  // Lượt sau, planner phải thấy câu hỏi lại này thì mới hiểu "Redis" là chủ đề báo cáo.
+  requests = [];
+  intents["Redis"] = "report";
+  await graph.ask("Redis", threadId);
+  assert.deepEqual(requests[0].messages, [
+    `user: ${request}`,
+    `assistant: ${result.answer}`,
+    "user: Redis",
+  ]);
+});
 
 testThread("bị từ chối xong, câu tiếp theo vẫn là câu đầu tiên", async () => {
   intents[RANDOM] = "out_of_scope";

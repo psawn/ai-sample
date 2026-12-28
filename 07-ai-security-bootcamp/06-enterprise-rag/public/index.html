@@ -31,6 +31,9 @@
       <div class="thread-label">Đoạn chat</div>
       <nav id="thread-list" class="thread-list"></nav>
 
+      <div class="thread-label">Báo cáo</div>
+      <nav id="report-list" class="thread-list report-list"></nav>
+
       <div class="sidebar-bottom">
         <input id="file" type="file" accept=".pdf,.docx,.pptx,.html,.htm,.txt,.md" hidden />
         <button id="upload-btn" class="upload-btn" type="button">
@@ -61,11 +64,12 @@
       <form id="composer" class="composer">
         <div class="composer-box">
           <textarea id="question" rows="1" placeholder="Hỏi về tài liệu..." autocomplete="off"></textarea>
+          <button id="write-report" class="pill" type="button" title="Tìm trong tài liệu và trên web, rồi viết bài dài có trích nguồn" disabled>Viết báo cáo</button>
           <button id="send" class="send" type="submit" title="Gửi" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
           </button>
         </div>
-        <div class="composer-hint">Câu trả lời chỉ dựa trên tài liệu đã ingest. Enter để gửi, Shift + Enter để xuống dòng.</div>
+        <div id="composer-hint" class="composer-hint">Câu trả lời chỉ dựa trên tài liệu đã ingest. Enter để gửi, Shift + Enter để xuống dòng.</div>
       </form>
     </main>
 

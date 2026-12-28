@@ -124,7 +124,7 @@ const CheckSchema = z.object({
 
 const checkerLlm = new ChatOpenAI({
   ...GATEWAY_OPTIONS,
-  // Dùng chung giới hạn request mỗi ngày với planner. gpt-oss-120b đã có 3 bước khác dùng: guardrail, semantic cache, responder.
+  // Dùng chung giới hạn request mỗi ngày với planner và semantic cache. gpt-oss-120b đã có 2 bước khác dùng: guardrail, responder.
   model: "groq/openai/gpt-oss-20b",
   temperature: 0,
   // Phải đặt trong modelKwargs, vì ChatOpenAI bỏ qua option reasoning khi model là gpt-oss.

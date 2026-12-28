@@ -1,5 +1,7 @@
 // =======================================================================
 // API VÀ TRANG CHAT: nhận câu hỏi của user, trả lời qua cache, guardrail và graph.
+// Nhận cả yêu cầu viết báo cáo, nhưng chỉ ghi vào hàng đợi. research-worker.js mới là nơi viết.
+// User yêu cầu báo cáo bằng 2 cách: bấm nút "Viết báo cáo" (POST /research), hoặc nhắn trong chat (POST /query).
 //
 // Từ cần biết:
 // - thread_id: mã của 1 hội thoại, do trang chat tạo. VD "3f9a1c2e-...". Server dùng mã này để tìm lịch sử chat.
@@ -15,6 +17,7 @@
 //   3. Semantic cache.
 //   4. Graph: LLM viết câu trả lời mới, rồi output guardrail kiểm tra câu đó.
 //      Câu ngoài phạm vi hoặc không có tài liệu thì graph trả câu soạn sẵn.
+//      Câu yêu cầu viết báo cáo thì graph ghi yêu cầu vào hàng đợi, rồi trả câu soạn sẵn.
 // Chỉ câu đầu tiên của hội thoại dùng cache. Từ câu thứ 2, server bỏ qua bước 1 và 3, và không lưu câu trả lời vào cache.
 // User chào rồi mới hỏi thì câu hỏi đó vẫn được tính là câu đầu tiên.
 //
@@ -26,6 +29,7 @@
 //   node 07-ai-security-bootcamp/06-enterprise-rag/server.js            → mở http://127.0.0.1:8000
 //     Thêm --no-prompts để log không in system prompt.
 //   node 07-ai-security-bootcamp/06-enterprise-rag/ingest.js --watch    → chạy ở terminal khác, để file upload được ingest
+//   node 07-ai-security-bootcamp/06-enterprise-rag/research-worker.js   → chạy ở terminal khác, để báo cáo được viết
 // Redis tắt thì vẫn chat được, nhưng không có cache.
 // =======================================================================
 
@@ -77,6 +81,15 @@ const {
   clearLoginAttempts,
   MAX_QUESTIONS,
 } = require("./rate-limit");
+const {
+  checkNewJob,
+  createJob,
+  getJob,
+  listJobs,
+  parseTopic,
+  REPORT_LIMIT_ERROR,
+  setupResearchJobs,
+} = require("./research-jobs");
 const { enableStepLog, logTotal, withLog } = require("./step-log");
 
 const HOST = "127.0.0.1";
@@ -104,6 +117,8 @@ const QuerySchema = z.object({
   thread_id: z.string().regex(THREAD_ID_PATTERN),
 });
 
+const ResearchSchema = z.object({ topic: z.string() });
+
 // Các hội thoại đang trả lời câu hỏi, hoặc đang bị xóa.
 //
 // Vì sao cần: user mở 2 tab và gửi 2 câu cùng lúc vào 1 hội thoại.
@@ -119,6 +134,7 @@ const runningThreads = new Set();
 const BUSY_ERROR =
   "Hội thoại này đang trả lời một câu hỏi khác. Chờ xong rồi tải lại trang.";
 const NOT_FOUND_ERROR = "Không có hội thoại này.";
+const REPORT_NOT_FOUND_ERROR = "Không có báo cáo này.";
 
 const app = express();
 
@@ -261,7 +277,7 @@ function waitUntilAborted(promise, signal) {
  * @param {string} userId User đang đăng nhập, VD "an". Cache chỉ tìm trong các câu của user này.
  * @param {string} messageId Id của câu hỏi trong lịch sử chat.
  * @param {AbortSignal} signal Báo hết thời gian cho câu hỏi.
- * @returns {Promise<{answer: string, plan: string[], sources: object[]}>}
+ * @returns {Promise<{answer: string, plan: string[], sources: object[], reportId?: string}>}
  * - plan: các bước đã chạy. VD ["Cache: exact hit", "Guardrail: skipped", "Graph: skipped"].
  * - sources: các chunk có citation trong câu trả lời, không phải mọi chunk đã gửi cho responder.
  *   VD responder viết "CronJob chạy job theo lịch [2]". [2] là citation, nên sources có chunk thứ 2:
@@ -270,6 +286,7 @@ function waitUntilAborted(promise, signal) {
  *     chunkIndex: 3                        vị trí của chunk trong file, đếm từ 0
  *     text: "..."                          nội dung chunk
  *   Câu trả lời không có citation (VD câu chào) thì sources là [].
+ * - reportId: mã của báo cáo, chỉ có khi user yêu cầu viết báo cáo.
  */
 async function runPipeline(question, threadId, userId, messageId, signal) {
   const history = await loadHistory(threadId);
@@ -325,9 +342,9 @@ async function runPipeline(question, threadId, userId, messageId, signal) {
     };
   }
 
-  const result = await ask(question, threadId, { messageId, signal });
+  const result = await ask(question, threadId, { userId, messageId, signal });
   // sources rỗng thì không lưu vào cache. sources rỗng khi:
-  // - Câu trò chuyện, câu bị từ chối, câu không tìm thấy tài liệu, hoặc câu trả lời bị output guardrail chặn.
+  // - Câu trò chuyện, câu yêu cầu viết báo cáo, câu bị từ chối, câu không tìm thấy tài liệu, hoặc câu trả lời bị output guardrail chặn.
   // - Responder không ghi citation nào trong câu trả lời. Khi đó không biết câu trả lời có đúng với tài liệu không.
   if (key && result.sources.length > 0) {
     // Không await, để user nhận câu trả lời ngay, không phải chờ embed câu hỏi và ghi Redis.
@@ -393,6 +410,7 @@ async function sendAnswer(res, question, threadId, userId, signal) {
       answer: result.answer,
       thought_process: result.plan,
       sources: result.sources,
+      report_id: result.reportId ?? null,
     });
   } catch (error) {
     // Chi tiết lỗi chỉ in ở server. Gửi cho trình duyệt thì lộ URL nội bộ, tên model, có khi cả prompt.
@@ -487,6 +505,71 @@ app.delete("/threads/:threadId", requireLogin, async (req, res) => {
   } finally {
     runningThreads.delete(runningKey);
   }
+});
+
+function sendJob(res, { jobId, isOverLimit, isNew }) {
+  if (isOverLimit) {
+    res.status(429).json({ error: REPORT_LIMIT_ERROR });
+    return;
+  }
+  res.status(isNew ? 202 : 200).json({ job_id: jobId });
+}
+
+app.post(
+  "/research",
+  requireLogin,
+  express.json({ limit: "10kb" }),
+  async (req, res) => {
+    const parsed = ResearchSchema.safeParse(req.body);
+    const { topic, error } = parseTopic(parsed.data?.topic ?? "");
+    if (error) {
+      res.status(400).json({ error });
+      return;
+    }
+    const { userId } = req;
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    // Chủ đề bị guardrail chặn không thành job, nên không tính vào 5 báo cáo trong 24 giờ.
+    // Vẫn phải giới hạn số lần gửi, vì mỗi lần kiểm tra chủ đề có thể tốn 1 lần gọi LLM.
+    const limit = await waitUntilAborted(checkRateLimit(userId), signal);
+    if (!limit.allowed) {
+      res.set("Retry-After", String(limit.retryAfter));
+      res.status(429).json({
+        error: `Bạn gửi quá nhanh. Thử lại sau ${limit.retryAfter} giây.`,
+      });
+      return;
+    }
+
+    // Kiểm tra trước guardrail, để không gọi LLM khi chắc chắn không tạo job mới.
+    const early = await checkNewJob(userId, topic);
+    if (early.jobId || early.isOverLimit) {
+      sendJob(res, early);
+      return;
+    }
+    const guard = await checkMessage(topic, [], signal);
+    if (!guard.passed) {
+      res.status(422).json({ error: guard.reply });
+      return;
+    }
+    sendJob(res, await createJob(userId, topic));
+  },
+);
+
+app.get("/research", requireLogin, async (req, res) => {
+  res.json(await listJobs(req.userId));
+});
+
+app.get("/research/:jobId", requireLogin, async (req, res) => {
+  const { jobId } = req.params;
+  if (!z.uuid().safeParse(jobId).success) {
+    res.status(400).json({ error: "job_id không hợp lệ." });
+    return;
+  }
+  const job = await getJob(jobId, req.userId);
+  if (!job) {
+    res.status(404).json({ error: REPORT_NOT_FOUND_ERROR });
+    return;
+  }
+  res.json(job);
 });
 
 function isValidFileName(name) {
@@ -586,6 +669,7 @@ enableStepLog();
 connectCache();
 setupCheckpointer()
   .then(setupAuth)
+  .then(setupResearchJobs)
   .then(startServer)
   .catch((error) => {
     console.error(`Không kết nối được Postgres: ${error.message}`);

@@ -12,7 +12,7 @@
 //
 // - Bước chạy xong mới in, nên bước con in trước bước cha. VD qdrant_search, rerank, rồi tới retriever.
 // - Bước nào có trong trace LangSmith thì tên ở 2 nơi giống nhau. history, sources, save_cache và save_turn chỉ có ở log.
-// - Log mặc định tắt. server.js, graph.js và research-graph.js gọi enableStepLog() để bật.
+// - Log mặc định tắt. server.js, graph.js, research-graph.js và research-worker.js gọi enableStepLog() để bật.
 //
 // Thêm log cho 1 bước mới:
 //   1. Bọc hàm bằng withLog("tên_bước", hàm).
@@ -90,15 +90,29 @@ const STEPS = {
   },
   planner: {
     title: "LLM phân loại câu hỏi và viết lại để tìm tài liệu",
-    print: ({ intent, searchQuery, compareQueries }) => {
-      logBlock("JSON planner trả về", { intent, searchQuery, compareQueries });
+    print: ({ intent, searchQuery, compareQueries, reportTopic }) => {
+      logBlock("JSON planner trả về", {
+        intent,
+        searchQuery,
+        compareQueries,
+        reportTopic,
+      });
       const next = {
         technical: "→ tới retriever",
         conversational:
           "→ bỏ qua retriever, đi thẳng tới responder. Câu đầu tiên thì từ chối",
+        report: "→ ghi yêu cầu viết báo cáo vào hàng đợi",
         out_of_scope: "→ từ chối",
       };
       logInfo(next[intent]);
+    },
+  },
+  report: {
+    title: "ghi yêu cầu viết báo cáo vào hàng đợi",
+    print: ({ messages, plan }) => {
+      logInfo(plan.at(-1));
+      const { reportId } = messages[0].additional_kwargs;
+      if (reportId) logInfo(`job ${reportId} → chờ research-worker.js viết`);
     },
   },
   refuse: {

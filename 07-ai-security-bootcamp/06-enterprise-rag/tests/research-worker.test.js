@@ -1,0 +1,588 @@
+// =======================================================================
+// TEST HÀNG ĐỢI BÁO CÁO: từ lúc user gửi chủ đề tới lúc xem được báo cáo, kể cả khi worker chết giữa chừng.
+//
+// Từ cần biết:
+// - NeMo giả, Bifrost giả, Tavily giả: các server HTTP chạy trong file này, nên không tốn request Groq và Tavily.
+// - writer: LLM viết báo cáo. Bifrost giả đóng vai writer, output guardrail và planner của luồng chat.
+//
+// Test chạy server.js và research-worker.js thật, trên 1 database riêng. Dùng chung database với app
+// thì worker đang mở ở terminal khác sẽ lấy mất job của test, và gọi LLM thật.
+//
+// Cách chạy (cần Qdrant đã ingest, Postgres, Ollama đang chạy):
+//   node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/research-worker.test.js
+// =======================================================================
+
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
+const http = require("node:http");
+const path = require("node:path");
+const { after, before, beforeEach, test } = require("node:test");
+
+const { Client } = require("pg");
+
+const APP_DIR = path.join(__dirname, "..");
+const PORT = 8021;
+const SERVER_URL = `http://127.0.0.1:${PORT}`;
+const DB_NAME = `research_test_${crypto.randomBytes(4).toString("hex")}`;
+
+// Chủ đề không có trong kho tài liệu, để trang web giả là nguồn số 1. Writer giả luôn ghi citation [1].
+const TOPIC = "How do I bake a chocolate cake?";
+const PAGE = {
+  title: "Cake guide",
+  url: "https://example.com/cake",
+  content: "Bake the cake at 180 degrees for 30 minutes.",
+};
+const REPORT = "# Cake\n\nBake at 180 degrees [1].";
+const PASSED = "[TECH_QUESTION]";
+
+// Mỗi test tự đặt các biến này.
+let nemoReply;
+// "ok": viết xong. "hang": nhận request nhưng không trả lời. "error": trả lỗi 400.
+let writerMode;
+let writerCalls;
+let guardrailCalls;
+// Chủ đề mà planner giả lấy ra từ câu chat.
+let reportTopic;
+
+function startServer(handle) {
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    res.setHeader("Content-Type", "application/json");
+    handle(JSON.parse(body), res);
+  });
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve(server)),
+  );
+}
+
+function urlOf(server) {
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+function sendCompletion(res, model, content) {
+  const message = { role: "assistant", content };
+  res.end(
+    JSON.stringify({
+      id: crypto.randomUUID(),
+      object: "chat.completion",
+      model,
+      choices: [{ index: 0, finish_reason: "stop", message }],
+    }),
+  );
+}
+
+let fakes;
+let env;
+let admin;
+let pool;
+let jobs;
+let server;
+const workers = new Set();
+const cookies = {};
+
+/** Chạy 1 file của app ở process khác, chờ tới khi file đó in ra dòng readyText. */
+async function spawnApp(args, readyText) {
+  const child = spawn(process.execPath, args, { cwd: APP_DIR, env });
+  let log = "";
+  await new Promise((resolve, reject) => {
+    const onData = (data) => {
+      log += data;
+      if (log.includes(readyText)) resolve();
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.once("exit", () => reject(new Error(`Tắt sớm:\n${log}`)));
+  });
+  return child;
+}
+
+async function startWorker(args = ["research-worker.js"]) {
+  const worker = await spawnApp(args, "Worker đang chờ job.");
+  workers.add(worker);
+  return worker;
+}
+
+async function kill(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGKILL");
+  await exited;
+}
+
+before(
+  async () => {
+    fakes = {
+      nemo: await startServer(({ model }, res) => {
+        guardrailCalls++;
+        sendCompletion(res, model, nemoReply);
+      }),
+      bifrost: await startServer(({ model, response_format }, res) => {
+        if (response_format?.json_schema.name === "plan") {
+          const plan = {
+            intent: "report",
+            searchQuery: "",
+            compareQueries: [],
+            reportTopic,
+          };
+          sendCompletion(res, model, JSON.stringify(plan));
+          return;
+        }
+        if (!model.endsWith("gpt-oss-120b")) {
+          const verdict = { reason: "test", category: "SAFE" };
+          sendCompletion(res, model, JSON.stringify(verdict));
+          return;
+        }
+        writerCalls++;
+        if (writerMode === "ok") sendCompletion(res, model, REPORT);
+        if (writerMode === "error") {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: { message: "loi-noi-bo" } }));
+        }
+      }),
+      tavily: await startServer((_, res) =>
+        res.end(JSON.stringify({ results: [PAGE] })),
+      ),
+    };
+
+    const { POSTGRES_URL } = require("../config");
+    admin = new Client({ connectionString: POSTGRES_URL });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${DB_NAME}`);
+    const testUrl = new URL(POSTGRES_URL);
+    testUrl.pathname = DB_NAME;
+
+    env = {
+      ...process.env,
+      RAG_PORT: String(PORT),
+      RAG_POSTGRES_URL: testUrl.href,
+      // Cổng không có ai nghe, tức là Redis tắt. Nhờ vậy test không đụng cache và số đếm rate limit của app.
+      RAG_REDIS_URL: "redis://127.0.0.1:1",
+      NEMO_URL: urlOf(fakes.nemo),
+      RAG_BIFROST_URL: urlOf(fakes.bifrost),
+      RAG_TAVILY_URL: urlOf(fakes.tavily),
+      TAVILY_API_KEY: "tavily-key-test",
+      LANGSMITH_TRACING: "false",
+    };
+    server = await spawnApp(["server.js"], "Trang chat:");
+
+    // config.js đã được nạp với database thật ở trên. Xóa khỏi cache của require để nạp lại với database của test.
+    process.env.RAG_POSTGRES_URL = testUrl.href;
+    delete require.cache[require.resolve("../config")];
+    ({ pool } = require("../clients"));
+    jobs = require("../research-jobs");
+
+    for (const username of ["an", "binh"]) {
+      const response = await fetch(`${SERVER_URL}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password: `${username}-demo` }),
+      });
+      cookies[username] = response.headers.get("set-cookie").split(";")[0];
+    }
+  },
+  { timeout: 60_000 },
+);
+
+beforeEach(async () => {
+  for (const worker of workers) await kill(worker);
+  workers.clear();
+  await pool.query("DELETE FROM research_jobs");
+  nemoReply = PASSED;
+  reportTopic = TOPIC;
+  writerMode = "ok";
+  writerCalls = 0;
+  guardrailCalls = 0;
+});
+
+after(async () => {
+  for (const child of [...workers, server]) if (child) await kill(child);
+  await pool?.end();
+  await admin?.query(`DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`);
+  await admin?.end();
+  for (const fake of Object.values(fakes)) {
+    fake.closeAllConnections();
+    fake.close();
+  }
+});
+
+function fetchAs(username, url, options = {}) {
+  return fetch(SERVER_URL + url, {
+    ...options,
+    headers: { "Content-Type": "application/json", Cookie: cookies[username] },
+  });
+}
+
+async function send(topic, username = "an") {
+  const response = await fetchAs(username, "/research", {
+    method: "POST",
+    body: JSON.stringify({ topic }),
+  });
+  return { status: response.status, ...(await response.json()) };
+}
+
+async function chat(threadId, username = "an") {
+  const response = await fetchAs(username, "/query", {
+    method: "POST",
+    body: JSON.stringify({
+      q: "viết báo cáo về cách nướng bánh",
+      thread_id: threadId,
+    }),
+  });
+  return { status: response.status, ...(await response.json()) };
+}
+
+async function read(jobId, username = "an") {
+  const response = await fetchAs(username, `/research/${jobId}`);
+  return { httpStatus: response.status, ...(await response.json()) };
+}
+
+async function waitFor(check) {
+  for (let i = 0; i < 300; i++) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("Chờ 30 giây mà chưa xong.");
+}
+
+async function rowOf(jobId) {
+  const { rows } = await pool.query(
+    "SELECT * FROM research_jobs WHERE id = $1",
+    [jobId],
+  );
+  return rows[0];
+}
+
+async function countReports(jobId) {
+  const { rowCount } = await pool.query(
+    "SELECT 1 FROM research_reports WHERE job_id = $1",
+    [jobId],
+  );
+  return rowCount;
+}
+
+/** Giả như worker đã chết từ lâu, để không phải chờ hết 2 phút. */
+function expireLease(jobId) {
+  return pool.query(
+    "UPDATE research_jobs SET lease_until = now() - interval '1 second' WHERE id = $1",
+    [jobId],
+  );
+}
+
+function skipRetryWait(jobId) {
+  return pool.query(
+    "UPDATE research_jobs SET run_after = now() WHERE id = $1",
+    [jobId],
+  );
+}
+
+test("gửi chủ đề → worker viết → xem được báo cáo và nguồn", async () => {
+  const sent = await send(TOPIC);
+  assert.equal(sent.status, 202);
+  const waiting = await read(sent.job_id);
+  assert.equal(waiting.status, "queued");
+  assert.equal(waiting.report, null);
+
+  await startWorker();
+  const job = await waitFor(async () => {
+    const current = await read(sent.job_id);
+    return current.status === "done" && current;
+  });
+  assert.equal(job.outcome, "unverified");
+  assert.equal(job.report, REPORT);
+  assert.equal(job.sources[0].url, PAGE.url);
+  assert.equal(writerCalls, 1);
+
+  const list = await (await fetchAs("an", "/research")).json();
+  assert.deepEqual(
+    list.map(({ id, status }) => [id, status]),
+    [[sent.job_id, "done"]],
+  );
+});
+
+test("yêu cầu báo cáo trong chat → worker viết → mở lại hội thoại vẫn có mã báo cáo", async () => {
+  const threadId = crypto.randomUUID();
+  const sent = await chat(threadId);
+  assert.equal(sent.status, 200);
+  assert.ok(sent.answer.includes(TOPIC));
+  assert.equal(sent.thought_process.at(-1), "Report: queued");
+  assert.equal((await rowOf(sent.report_id)).topic, TOPIC);
+  assert.equal((await read(sent.report_id, "binh")).httpStatus, 404);
+
+  await startWorker();
+  const job = await waitFor(async () => {
+    const current = await read(sent.report_id);
+    return current.status === "done" && current;
+  });
+  assert.equal(job.report, REPORT);
+
+  const thread = await (await fetchAs("an", `/threads/${threadId}`)).json();
+  assert.deepEqual(
+    thread.messages.map(({ role, reportId, guardrail }) => [
+      role,
+      reportId,
+      guardrail,
+    ]),
+    [
+      ["user", null, null],
+      ["assistant", sent.report_id, null],
+    ],
+  );
+});
+
+test("chat và nút bấm cùng 1 chủ đề: dùng chung 1 job", async () => {
+  const clicked = await send(TOPIC);
+  const sent = await chat(crypto.randomUUID());
+  assert.equal(sent.report_id, clicked.job_id);
+  assert.equal(sent.thought_process.at(-1), "Report: already in progress");
+});
+
+test("chat: đủ 5 báo cáo, hoặc chủ đề không hợp lệ thì báo cho user, không tạo job", async () => {
+  // Ghép 2 phần, để công cụ quét secret không báo nhầm file này.
+  const key = "gsk_" + "a1B2".repeat(13);
+  for (const [topic, message] of [
+    ["  ", /về chủ đề nào/],
+    ["x".repeat(501), /1–500 ký tự/],
+    [`Why does ${key} not work?`, /key hoặc token/],
+  ]) {
+    reportTopic = topic;
+    const sent = await chat(crypto.randomUUID());
+    assert.equal(sent.status, 200);
+    assert.match(sent.answer, message);
+    assert.equal(sent.report_id, null);
+  }
+
+  await pool.query(
+    `INSERT INTO research_jobs (user_id, topic, status)
+     SELECT 'an', 'cu ' || i, 'done' FROM generate_series(1, $1::int) AS i`,
+    [jobs.MAX_REPORTS_PER_DAY],
+  );
+  reportTopic = TOPIC;
+  const sent = await chat(crypto.randomUUID());
+  assert.match(sent.answer, /5 báo cáo trong 24 giờ/);
+  assert.equal(sent.report_id, null);
+  const { rowCount } = await pool.query("SELECT 1 FROM research_jobs");
+  assert.equal(rowCount, jobs.MAX_REPORTS_PER_DAY);
+});
+
+test("chưa đăng nhập, user khác, job_id sai: không xem được báo cáo", async () => {
+  const { job_id } = await send(TOPIC);
+  assert.equal((await read(job_id, "binh")).httpStatus, 404);
+  assert.deepEqual(await (await fetchAs("binh", "/research")).json(), []);
+  assert.equal((await read(crypto.randomUUID())).httpStatus, 404);
+  assert.equal((await read("khong-phai-uuid")).httpStatus, 400);
+  for (const [method, url] of [
+    ["POST", "/research"],
+    ["GET", "/research"],
+    ["GET", `/research/${job_id}`],
+  ]) {
+    const response = await fetch(SERVER_URL + url, { method });
+    assert.equal(response.status, 401, `${method} ${url}`);
+  }
+});
+
+test("bấm nút 2 lần cùng lúc: chỉ có 1 job. Báo cáo xong rồi thì gửi lại được", async () => {
+  const [first, second] = await Promise.all([
+    send(TOPIC),
+    send(`  ${TOPIC.replace(" ", "  ")} `),
+  ]);
+  assert.deepEqual([first.status, second.status].sort(), [200, 202]);
+  assert.equal(first.job_id, second.job_id);
+
+  guardrailCalls = 0;
+  assert.equal((await send(TOPIC)).status, 200);
+  assert.equal(guardrailCalls, 0);
+
+  const other = await send(TOPIC, "binh");
+  assert.equal(other.status, 202);
+  assert.notEqual(other.job_id, first.job_id);
+
+  await pool.query("UPDATE research_jobs SET status = 'done'");
+  assert.equal((await send(TOPIC)).status, 202);
+});
+
+test("guardrail chặn hoặc chủ đề không hợp lệ: không tạo job", async () => {
+  nemoReply = "[OFF_TOPIC] Tôi chỉ trả lời câu hỏi kỹ thuật.";
+  const blocked = await send(TOPIC);
+  assert.equal(blocked.status, 422);
+  assert.equal(blocked.error, "Tôi chỉ trả lời câu hỏi kỹ thuật.");
+  assert.equal((await send("   ")).status, 400);
+  assert.equal((await send("x".repeat(501))).status, 400);
+  assert.equal((await send("abc\0def")).status, 400);
+  // Ghép 2 phần, để công cụ quét secret không báo nhầm file này.
+  const key = "gsk_" + "a1B2".repeat(13);
+  assert.equal((await send(`Why does ${key} not work?`)).status, 400);
+  const { rowCount } = await pool.query("SELECT 1 FROM research_jobs");
+  assert.equal(rowCount, 0);
+});
+
+test("2 request cùng lúc ở báo cáo thứ 5: chỉ 1 request được", async () => {
+  await pool.query(
+    `INSERT INTO research_jobs (user_id, topic, status)
+     SELECT 'an', 'cu ' || i, 'done' FROM generate_series(1, $1::int) AS i`,
+    [jobs.MAX_REPORTS_PER_DAY - 1],
+  );
+  const results = await Promise.all([send("topic A"), send("topic B")]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [202, 429]);
+
+  guardrailCalls = 0;
+  assert.equal((await send("topic C")).status, 429);
+  assert.equal(guardrailCalls, 0);
+  assert.equal((await send("topic C", "binh")).status, 202);
+});
+
+test("2 worker cùng nhận job: không trùng nhau", async () => {
+  await send("topic A");
+  await send("topic B");
+  const claimed = await Promise.all([
+    jobs.claimJob(),
+    jobs.claimJob(),
+    jobs.claimJob(),
+  ]);
+  assert.deepEqual(claimed.map((job) => job?.topic ?? "").sort(), [
+    "",
+    "topic A",
+    "topic B",
+  ]);
+});
+
+test("worker A bị treo, B nhận lại job: A không gia hạn, không lưu, không đổi trạng thái được", async () => {
+  const { job_id } = await send(TOPIC);
+  const result = { outcome: "unverified", report: "của A", sources: [] };
+  const a = await jobs.claimJob();
+  assert.equal(await jobs.claimJob(), null);
+  assert.equal(await jobs.renewLease(a), true);
+
+  await expireLease(job_id);
+  const b = await jobs.claimJob();
+  assert.equal(b.attempts, 2);
+
+  assert.equal(await jobs.renewLease(a), false);
+  assert.equal(await jobs.finishJob(a, result), false);
+  await jobs.failJob(a, new Error("A lỗi"));
+  await jobs.releaseJob(a);
+  const row = await rowOf(job_id);
+  assert.deepEqual([row.status, row.attempts], ["running", 2]);
+
+  assert.equal(await jobs.finishJob(b, { ...result, report: "của B" }), true);
+  assert.equal(await jobs.finishJob(b, result), false);
+  assert.equal((await read(job_id)).report, "của B");
+});
+
+test("nguồn có nửa emoji và ký tự NUL: vẫn lưu được báo cáo", async () => {
+  const { job_id } = await send(TOPIC);
+  const content = "Nướng bánh 🍰".slice(0, -1);
+  const saved = await jobs.finishJob(await jobs.claimJob(), {
+    outcome: "unverified",
+    report: "a\0b 🍰",
+    sources: [{ content }],
+  });
+  assert.equal(saved, true);
+  const job = await read(job_id);
+  assert.equal(job.report, "a�b 🍰");
+  assert.equal(job.sources[0].content, "Nướng bánh �");
+});
+
+test("job lỗi: chờ rồi mới thử lại, lỗi 3 lần thì thành failed", async () => {
+  const { job_id } = await send(TOPIC);
+  for (const seconds of [30, 60]) {
+    await jobs.failJob(await jobs.claimJob(), new Error("Groq lỗi"));
+    assert.equal(await jobs.claimJob(), null);
+    const row = await rowOf(job_id);
+    assert.equal(row.status, "queued");
+    const wait = (row.run_after - Date.now()) / 1000;
+    assert.ok(Math.abs(wait - seconds) < 5, `chờ ${wait} giây`);
+    await skipRetryWait(job_id);
+  }
+  await jobs.failJob(await jobs.claimJob(), new Error("Groq lỗi"));
+  assert.equal((await rowOf(job_id)).status, "failed");
+  await skipRetryWait(job_id);
+  assert.equal(await jobs.claimJob(), null);
+});
+
+test("worker chết cả 3 lần: job thành failed, không chạy mãi", async () => {
+  const { job_id } = await send(TOPIC);
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await jobs.claimJob()).attempts, i + 1);
+    await expireLease(job_id);
+  }
+  assert.equal(await jobs.claimJob(), null);
+  assert.equal((await read(job_id)).status, "failed");
+});
+
+test("writer lỗi: job quay lại hàng đợi, user không thấy chi tiết lỗi", async () => {
+  writerMode = "error";
+  const { job_id } = await send(TOPIC);
+  await startWorker();
+  const row = await waitFor(async () => {
+    const current = await rowOf(job_id);
+    return current.error && current;
+  });
+  assert.deepEqual([row.status, row.attempts], ["queued", 1]);
+  assert.match(row.error, /loi-noi-bo/);
+  assert.ok(!JSON.stringify(await read(job_id)).includes("loi-noi-bo"));
+});
+
+test("worker chết lúc đang viết: worker khác viết lại, chỉ có 1 báo cáo. Trong lúc đó vẫn chat được", async () => {
+  writerMode = "hang";
+  const { job_id } = await send(TOPIC);
+  const first = await startWorker();
+  await waitFor(() => writerCalls === 1);
+
+  nemoReply = "[OFF_TOPIC] Tôi chỉ trả lời câu hỏi kỹ thuật.";
+  const chat = await fetchAs("an", "/query", {
+    method: "POST",
+    body: JSON.stringify({
+      q: "hôm nay ăn gì",
+      thread_id: crypto.randomUUID(),
+    }),
+  });
+  assert.equal(chat.status, 200);
+
+  await kill(first);
+  assert.equal((await read(job_id)).status, "running");
+  await expireLease(job_id);
+  writerMode = "ok";
+  await startWorker();
+  await waitFor(async () => (await read(job_id)).status === "done");
+  assert.equal((await rowOf(job_id)).attempts, 2);
+  assert.equal(await countReports(job_id), 1);
+});
+
+test("Postgres lỗi lúc lưu: worker lưu lại, không gọi writer viết lại", async (t) => {
+  const { job_id } = await send(TOPIC);
+  await pool.query("ALTER TABLE research_reports RENAME TO reports_hidden");
+  t.after(() =>
+    pool.query(
+      "ALTER TABLE IF EXISTS reports_hidden RENAME TO research_reports",
+    ),
+  );
+  const worker = await startWorker();
+  let log = "";
+  worker.stderr.setEncoding("utf8");
+  worker.stderr.on("data", (data) => (log += data));
+  await waitFor(() => log.includes("Không lưu được báo cáo"));
+  await pool.query("ALTER TABLE reports_hidden RENAME TO research_reports");
+  await waitFor(async () => (await read(job_id)).status === "done");
+  assert.equal(writerCalls, 1);
+  assert.equal((await rowOf(job_id)).attempts, 1);
+});
+
+test("Ctrl+C lúc đang viết: worker trả job về hàng đợi rồi tự tắt, không tính là 1 lần thử", async () => {
+  writerMode = "hang";
+  const { job_id } = await send(TOPIC);
+  // Windows không gửi được Ctrl+C cho process con, nên giả bằng process.emit khi có chữ gửi vào stdin.
+  const worker = await startWorker([
+    "-e",
+    'process.stdin.once("data", () => process.emit("SIGINT")); require("./research-worker.js")',
+  ]);
+  await waitFor(() => writerCalls === 1);
+  const exited = new Promise((resolve) => worker.once("exit", resolve));
+  worker.stdin.write("stop\n");
+  assert.equal(await exited, 0);
+  const row = await rowOf(job_id);
+  assert.deepEqual([row.status, row.attempts], ["queued", 0]);
+  assert.notEqual(await jobs.claimJob(), null);
+});
