@@ -4,6 +4,9 @@
 
 ## Chọn ý
 
+- **Thêm ý vì note chưa có, không phải vì quan trọng** (2026-12-28, bài main.py + Dockerfile). Đọc code của khóa thấy nhiều lỗi, rồi đưa 5 ý vào 3 trang. User: "kiến thức quan trọng mới update".
+  - Phải bỏ: worker chung process với server (note đã ghi worker là chương trình riêng), trả 404 khi không thấy job, `trust proxy` của Express, cấm tải model lúc app chạy. Đây là kiến thức web chung hoặc cấu hình thư viện.
+  - Giữ: worker không giới hạn số job (vượt hạn mức LLM), tắt worker khi agent chạy dở (tốn tiền LLM lần nữa), rate limit đặt trước guardrail (guardrail cũng tốn token).
 - **Giải nghĩa thuật ngữ user đã biết, bỏ sót chỗ thật sự khó** (2026-12-14, toggle CSV/Excel). Bản đầu không nói vì sao mất tên cột thì hỏng, và nhảy thẳng sang "cho LLM viết SQL chạy trên bảng" mà không nói CSV liên quan gì đến SQL. User hỏi "giữ tên cột trong từng dòng là sao", "CSV, Excel thì liên quan gì đến SQL". Bản sửa lại giải nghĩa CSV, metadata. User: "CSV tôi hiểu, không cần giải thích", "metadata cũng thế". Đúng: không giải nghĩa thuật ngữ cơ bản user dùng hằng ngày (CSV, metadata, chunk, SQL). Dồn chữ vào bước suy luận bị nhảy cóc: ví dụ chunk 9 chỉ còn `billing,250m,256` nên không ai biết 256 là gì; nạp file vào bảng SQLite rồi mới viết SQL.
 - **Các bước riêng của 1 thư viện** (2026-12-10): note HTML có mục "Cách làm với BeautifulSoup" (decompose → get_text → strip từng dòng) và 1 dòng Dễ nhầm về hành vi của BeautifulSoup 4.9. User hỏi "cái này có quan trọng không?". Không quan trọng: user code bằng JS và Docling. Giữ: vì sao phải bỏ CSS/JS/menu/footer, và bẫy chung "không chèn xuống dòng thì chữ 2 thẻ dính nhau".
 - **Verify cả chi tiết phụ** (2026-12-14): bài FlashRank, tải zip model 100+ MB từ Hugging Face chỉ để đo kích thước file và đếm phép tính int8. User hỏi "tại sao phải download model, nó chứa kiến thức gì quan trọng à?" và bảo: kiến thức không quan trọng thì mặc định bỏ qua, không kiểm tra. Đúng: lọc ý trước, chỉ verify ý sẽ vào note, dùng nguồn rẻ nhất (README, model card, API liệt kê file).
@@ -15,6 +18,15 @@
 - **Lủng củng**:
   - Sai: "Phần này là tùy chọn. Tài liệu ít đổi thì chạy script indexing bằng tay là đủ. Pipeline tự động đáng làm khi tài liệu được thêm, sửa thường xuyên."
   - Đúng: nhãn **Khi nào cần**, rồi 2 bullet: "Ít khi thêm, sửa tài liệu: chạy script bằng tay là đủ." / "Thêm, sửa tài liệu thường xuyên: nên làm pipeline tự động."
+- **Câu thiếu người làm, dùng từ lệch với trang** (2026-12-28, trang Redis). User: "nghe hơi lủng củng, cuộc chat?", rồi "đừng để những lỗi lủng củng như vậy lặp lại". Câu này được viết vội sau vòng review, 2 bên chỉ chấm đúng sai về kiến thức nên không ai bắt được.
+  - Sai: "Thứ tự dưới đây dành cho câu đầu tiên của cuộc chat."
+  - Đúng: "Khi user hỏi câu đầu tiên trong hội thoại, app tìm câu trả lời theo thứ tự sau." Có người làm, có việc làm, dùng đúng từ "hội thoại" của trang.
+- **Nói tắt, trỏ ngược** (2026-12-28, đọc lại cả trang Redis, sửa 48 chỗ):
+  - "SCAN quét từng đợt nên không bị vậy" → "nên không bắt request khác phải chờ".
+  - "Retrieval cache cũng bị y hệt" → "cũng gặp lỗi này".
+  - "So câu hỏi theo 2 cách:" → "Có 2 cách so câu hỏi mới với câu hỏi cũ:".
+  - "Phiên mới, lịch sử trống, bot vẫn biết tên" → "Ở phiên mới, lịch sử còn trống nhưng bot vẫn biết tên".
+  - "Nếu lưu, câu A trả lời cho B, rồi B trả lời cho C" → "Nếu lưu, câu B nhận câu trả lời của câu A, rồi câu C lại nhận từ câu B".
 - **Câu mơ hồ, đuôi thừa** (2026-12-10):
   - Sai: "Chỉ OCR là nặng." / "Gửi mọi PDF đi OCR thì tốn tiền và chậm hơn cần thiết."
   - Đúng: "OCR chậm và tốn kém nhất." / "Không cần OCR mọi PDF. Đọc text layer trước. Trang nào không đọc ra chữ mới gửi đi OCR."
@@ -68,6 +80,10 @@
   - Lặp lại 2026-12-14 (toggle CSV/Excel và toggle grader): viết mới vẫn dùng 3–4 nhãn đậm trong 1 toggle, user lại chê "phẳng quá". Toggle h4 có nhiều phần thì dùng toggle thường (không heading) làm toggle con; toggle h3 thì dùng h4. Viết toggle con ngay từ bản nháp đầu, không đợi user nhắc.
 - **Cả trang dùng heading thường + nhãn đậm** (2026-12-11, trang RAG: "quá phẳng, không biết giới hạn của các phần"). Sửa: mỗi mục lớn thành h2 toggle đánh số, có Bản đồ trang ở đầu; mỗi nhãn đậm cũ thành h3/h4 toggle. Bảng user đã chỉnh độ rộng cột phải giữ `<colgroup>` khi viết lại.
 - **Tiêu đề ngắn dễ đọc hơn câu đầy đủ**: "Text dài quá giới hạn của embedding model" → user chọn "Text > limit của embedding model".
+
+- **N cách mà toggle con lệch nhau** (2026-12-28, trang Redis, "Câu hỏi nối tiếp: 3 cách dùng cache"). Sai: 3 toggle con là "Cách 2 chạy thế nào", "Cách 2 dễ sai ở đâu", "Cách 3 chạy thế nào". User: "tại sao lại xé lẻ ra nhỉ, cách 1 đâu? cách 3 không dễ sai à?". Đúng: mỗi cách 1 toggle, toggle nào cũng có cùng bộ nhãn "Chạy thế nào" và "Dễ sai ở đâu".
+  - Lỗi này chỉ thấy khi đặt các toggle cạnh nhau, chấm riêng từng toggle thì toggle nào cũng đạt. Trước khi đăng, in dàn ý cả trang (tên toggle và nhãn đậm bên trong) rồi kiểm 3 điều: thân nói có N thứ thì có đủ N toggle; các toggle cùng nhóm có cùng bộ nhãn; không toggle nào dùng khái niệm mà mục sau mới giải thích.
+- **Ví dụ không ghi là ví dụ** (2026-12-28). Sai: "Nếu cache câu gốc, người đang hỏi về autoscaling có thể nhận hướng dẫn tắt CronJob." User: "đây là ví dụ à? nếu là ví dụ phải nêu rõ". Đúng: nhãn "Ví dụ trả nhầm khi tra cache bằng câu gốc", rồi kể từng bước.
 
 ## Mâu thuẫn và số liệu
 

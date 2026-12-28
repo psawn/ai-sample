@@ -67,6 +67,8 @@ function wordCount(sentence) {
 
 // Không dùng \b: \b không coi chữ có dấu là chữ cái, nên bỏ sót "Nó chạy" và báo nhầm "Nóng".
 const VAGUE_SUBJECT = /^(Nó|Phần này|Cái này|Điều này|Việc này|Số đó|Cái đó|Chỗ này)(?![\p{L}\p{N}])/u;
+// Cụm trỏ ngược hoặc nói tắt: người đọc phải tự đoán "vậy", "y hệt" là gì. Đều là câu user từng chê hoặc đã phải sửa trên trang Redis.
+const CLUMSY = /(bị y hệt|bị vậy|làm vậy|cũng thế(?![\p{L}])|không lợi gì|thứ tự (dưới đây|này) dành cho|(?:^|\. )So .{1,30} theo \d+ cách|^Cần (chắc|chặt|chặn))/iu;
 const META_WORDS = /(bên dưới|ở dưới|bên trên|như trên|như đã nói|xem nhãn|ngay dưới)/iu;
 
 function checkSentences(lineNo, text, maxSentences, kind) {
@@ -85,6 +87,7 @@ function checkInline(lineNo, text) {
   if (/\s=\s/.test(text) && !/\d\s=\s|\s=\s\d/.test(text)) report(lineNo, '"=" thay động từ', text);
   const arrows = (text.match(/→/g) || []).length;
   if (arrows > MAX_ARROWS) report(lineNo, `${arrows} mũi tên`, text);
+  if (CLUMSY.test(text)) report(lineNo, 'nói tắt, trỏ ngược', text);
   if (META_WORDS.test(text)) report(lineNo, 'chữ chỉ người viết cần', text);
 }
 
@@ -134,7 +137,10 @@ lines.forEach((raw, idx) => {
     const body = bullet[2];
     listGroup.push({ lineNo, indent, bold: /^(<b>|\*\*)/.test(body) });
     const t = plain(body);
-    checkSentences(lineNo, t, MAX_BULLET_SENTENCES, 'bullet');
+    // Nhãn đậm đầu bullet, VD "<b>FAQ bị cũ.</b> ...", không tính vào giới hạn số câu.
+    const label = body.match(/^(?:(?:<b>.*?<\/b>)+|\*\*.+?\*\*)/);
+    const hasLabel = label && /\.$/.test(plain(label[0]).trim()) && t.length > plain(label[0]).trim().length;
+    checkSentences(lineNo, t, MAX_BULLET_SENTENCES + (hasLabel ? 1 : 0), 'bullet');
     checkInline(lineNo, t);
     return;
   }

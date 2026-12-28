@@ -8,4 +8,6 @@ Thêm 3 điểm riêng của việc review (skill viết không có):
 2. **Tham chiếu chéo phải đúng.** VD "xem mục 3 file 05" thì mở file đó kiểm tra mục 3.
 3. **Không nói quá.** "Giảm nguy cơ" khác "tránh được", "ước lượng" khác "đếm chính xác".
 
+**Vòng chấm bản chữ cuối phải chấm cả câu chữ, không chỉ đúng sai.** Với từng câu mới, hỏi: đọc riêng câu đó có biết ai làm gì không, có từ nào lệch với từ file đang dùng không. Bản chính xác hơn nhưng khó đọc hơn thì giữ bản dễ đọc, trừ khi bản dễ đọc sai. Câu Claude đổi sau vòng cuối thì phải tự đọc lại trước khi ghi vào file.
+
 Không bắt lỗi: format (dấu cách, độ dài dòng) là việc của linter; bug của code là ngoài phạm vi.

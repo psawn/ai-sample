@@ -16,6 +16,8 @@ Chỉ sửa file khi user bảo ("update", "thêm", "sửa"). User hỏi "X là 
 
 ## 1. Header file
 
+**Repo học AI thì chỉ comment phần liên quan AI**, VD LLM, prompt, RAG, embedding, vector database, semantic cache, guardrail, LangGraph, eval, prompt injection. Quy tắc này áp dụng cho cả header, comment đầu hàm và comment trong code. User là dev Node nên không cần giải thích đăng nhập, cookie, hash, SQL, CSS, Docker. File không có phần AI thì tối đa 1 dòng nói file làm gì.
+
 Đặt đầu file, khoảng 30–40 dòng (file nhiều khái niệm thì tới khoảng 50). Gồm các phần, phần nào không cần thì bỏ:
 
 - **1 dòng mục đích**: file làm gì.
@@ -34,6 +36,7 @@ Không đưa vào header:
 - Hàm có nhiều trường hợp thì liệt kê từng trường hợp 1 dòng, cùng khuôn.
 - Tên hàm đã rõ, chỉ cần thêm 1 ý → comment 1 dòng `/** ... */`.
 - Hàm nhiều bước → đánh số, mỗi bước 1 dòng. Các trường hợp trả `null` hoặc lỗi gộp vào 1 câu, không nhắc lại ở từng bước.
+- User đọc comment này bằng cách hover trong VS Code. Vì vậy viết mỗi trường hợp thành 1 mục `- `, và chèn 1 dòng ` *` trống giữa các khối. Nếu chỉ thụt đầu dòng thì VS Code nối các dòng thành 1 đoạn.
 - `@returns`: chỉ mô tả field mà tên chưa đủ rõ. Không viết "answer: câu trả lời".
 
 Mẫu user đã duyệt ("rất dễ hiểu"). Bản trước đó dài gấp rưỡi, vì kể lại ví dụ đã có ở header và rải các trường hợp trả null ra 4 chỗ:
@@ -44,6 +47,7 @@ Mẫu user đã duyệt ("rất dễ hiểu"). Bản trước đó dài gấp r�
  *   1. findCandidates: lấy từ Redis tối đa 3 câu hỏi cũ gần nghĩa với câu mới.
  *   2. pickEquivalent: nhờ LLM chọn 1 câu dùng chung được câu trả lời.
  *   3. Trả câu trả lời đã lưu của câu được chọn.
+ *
  * Không tìm được câu nào, hoặc có lỗi, thì trả null. Khi đó server.js chạy graph để trả lời.
  *
  * Câu mới dùng lại câu trả lời cũ thì không được lưu vào cache.
@@ -60,10 +64,15 @@ Mẫu user đã duyệt ("rất dễ hiểu"). Bản trước đó dài gấp r�
 - Chỉ giải thích **vì sao** hoặc **sự thật không hiển nhiên**. Comment kể lại code là "comment rác" (VD `// các email cách nhau 1 dòng trống` trên `.join("\n\n")`).
 - Chỗ "vì sao cần X": nói không có X thì hỏng thế nào. VD "Không xóa manifest thì syncAll tưởng mọi file đã ingest → bỏ qua hết → Qdrant trống."
 - Tùy chọn của lệnh, cú pháp lạ (`NX`, `awaitWriteFinish`, `[count] = ...exec()`) giải thích ngay chỗ dùng.
+- Giải thích model, hằng số, option thì nêu tên trước, rồi viết "Dùng để ..." và "Không nên dùng để ..., vì ...". Không đặt tên gọi tắt, không tách riêng dòng "Lý do:".
 - Thường 1–2 dòng là đủ: làm gì hoặc chọn gì, rồi không làm vậy thì hỏng thế nào.
 
 ## 4. Cách viết câu
 
+Ưu tiên theo thứ tự: **dễ hiểu**, rồi câu từ gãy gọn, rồi mới đến ngắn. Bản ngắn hơn mà khó hiểu hơn thì giữ bản dài.
+
+- **Mỗi câu 1 ý, và phải đủ ai làm gì.** Chỉ tách khi câu có 2 ý khác nhau. Giữ các từ nối như "nếu", "thì", "vì", "nhưng".
+- **Chọn chữ dễ hiểu thay cho chữ chính xác mà nặng**, trừ khi chữ dễ làm sai nghĩa. Viết "user đã hỏi quá 10 câu trong 1 phút", không viết "vượt giới hạn trong window 60 giây hiện tại".
 - **Giữ nguyên thuật ngữ tiếng Anh**, giải thích bằng tiếng Việt: viết "window", không viết "cửa sổ" (user thấy bản dịch "nghe hơi gượng").
 - **Khái niệm dùng nhiều lần thì đặt 1 thuật ngữ ngắn**, thường là tiếng Anh. Giải thích 1 lần ở "Từ cần biết", rồi chỗ nào cũng dùng đúng thuật ngữ đó. VD "retrieved chunk", không viết "5 chunk graph đã tìm được và đưa cho responder" (user hỏi "sao không ghi ngắn gọn là retrieved chunk?").
 - **Giải thích lệnh trong ngữ cảnh**, không như từ điển. "INCR: tăng số trong key lên 1" bị hỏi "khi nào tăng?". Viết "mỗi request gọi INCR 1 lần" và cho giá trị key sau từng bước.
@@ -109,13 +118,14 @@ Mỗi bước là lệnh, gặp lỗi thì làm gì, không giải thích nguyê
 - [ ] Đọc lại từng câu vừa viết như người chưa biết code này.
 - [ ] Thử bỏ từng câu, từng ví dụ: bỏ đi mà người đọc vẫn hiểu thì bỏ hẳn. Tìm ví dụ bị kể 2 lần trong file.
 - [ ] Dò **từng câu một** (không đọc lướt cả đoạn), cả câu cũ còn giữ lại trong file:
-  - Câu có từ 2 dấu phẩy hoặc dấu `→` trở lên, hay nối nguyên nhân với hệ quả bằng dấu phẩy → tách thành câu ngắn, mỗi câu 1 ý.
+  - Câu có từ 2 dấu phẩy hoặc dấu `→` trở lên, hay nối nguyên nhân với hệ quả bằng dấu phẩy → xem câu có 2 ý không, có thì tách. Tách xong mỗi câu vẫn phải đủ ai làm gì.
   - Câu thiếu chủ ngữ, lặp từ ("để… để"), dùng cụm tự chế ("thiếu nửa sau", "gọi an toàn") → viết lại bằng từ thường.
   - Ví dụ trong "Từ cần biết" có chỉ ra phần nào là thuật ngữ không? Bên làm việc (VD "LLM") có bị nhầm với bên khác trong file không?
   - Cụm mô tả dài lặp lại, hoặc từ dịch sang tiếng Việt (VD "câu ứng viên" cho candidate) → thay bằng 1 thuật ngữ ngắn.
   - Tính từ mơ hồ ("an toàn", "nặng", "đúng chỗ") → nói rõ an toàn trước cái gì, nặng thế nào.
   - Mô tả hàm đúng phạm vi: hàm xử lý 1 file thì không viết "mọi file".
   - Mô tả hành vi thư viện (splitter cắt ở đâu, option làm gì) → kiểm tra trong source hoặc docs, đừng viết theo trí nhớ.
+- [ ] Câu nào đổi chữ sau lượt đọc này, kể cả sau khi review, thì đọc lại câu đó.
 - [ ] Mọi thuật ngữ, tên lệnh trong header đã được giải thích. Từ khó hình dung thì có ví dụ.
 - [ ] Không còn "nó", "số đó", chỗ trống kiểu `<user>`.
 - [ ] Không có comment kể lại code, không có kết quả chạy, không nhắc khóa học.

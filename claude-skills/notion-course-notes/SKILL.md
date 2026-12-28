@@ -11,7 +11,7 @@ Thứ tự ưu tiên khi viết (user đặt): **dễ hiểu trước**, rồi c
 
 Chỉ sửa Notion khi user bảo ("update", "thêm vào note", "rollback"...). Câu hỏi về kiến thức thì trả lời trong chat; xong có thể gợi ý một dòng là nên đưa vào note không.
 
-**Review chỉ chạy khi user yêu cầu (mục 5).** Subagent chấm nhiều vòng và cross-review với ChatGPT tốn rất nhiều token. Mặc định chỉ chạy script lint (không tốn token LLM) và tự đọc lại 1 lượt trong lúc viết. Đổi lại, phải viết cẩn thận ngay từ đầu theo mục 3: lỗi câu lủng củng trước đây đều đến từ việc đọc quy tắc rồi viết luôn, không đối chiếu từng câu.
+**Review chỉ chạy khi user yêu cầu (mục 5).** Subagent chấm nhiều vòng và cross-review với ChatGPT tốn rất nhiều token. Mặc định chỉ chạy script lint (không tốn token LLM) và tự đọc lại 1 lượt trong lúc viết. Đổi lại, phải viết cẩn thận ngay từ đầu theo mục 3: câu lủng củng trước đây đến từ 2 lỗi. Một là đọc quy tắc rồi viết luôn, không đối chiếu từng câu. Hai là đổi chữ sau khi review mà không đọc lại.
 
 ## 0. Xác định đầu vào và trang đích
 
@@ -26,7 +26,7 @@ Chỉ sửa Notion khi user bảo ("update", "thêm vào note", "rollback"...). 
 
 Giảng viên có lúc sai. Chép nguyên là đưa lỗi vào note.
 
-**Chỉ verify ý sẽ vào note.** Lọc ý trước bằng 2 câu hỏi ở mục 2. Ý đã có trong note, ý bị bỏ (giai thoại, setup, thư viện user không dùng, chi tiết phụ) thì mặc định bỏ qua, không kiểm tra. Không tải model, package, file lớn chỉ để kiểm 1 con số phụ. Ý bị bỏ mà giảng viên nói sai rõ ràng thì chỉ nhắc 1 dòng trong câu trả lời, không cần đi tìm bằng chứng.
+**Chỉ verify ý sẽ vào note.** Lọc ý trước bằng 3 câu hỏi ở mục 2. Ý đã có trong note, ý bị bỏ (giai thoại, setup, thư viện user không dùng, chi tiết phụ) thì mặc định bỏ qua, không kiểm tra. Không tải model, package, file lớn chỉ để kiểm 1 con số phụ. Ý bị bỏ mà giảng viên nói sai rõ ràng thì chỉ nhắc 1 dòng trong câu trả lời, không cần đi tìm bằng chứng.
 
 - Liệt kê các khẳng định quan trọng còn lại sau khi lọc: định nghĩa, cách hoạt động, số liệu, API, "nên/không nên".
 - Kiểm từng cái với nguồn gốc: tài liệu chính thức, context7 cho thư viện, source code của package (không tin notebook của khóa). Code mẫu thì chạy thử nếu có môi trường.
@@ -43,14 +43,17 @@ Verify xong đừng viết vội: verify tốn công không phải lý do để 
 
 So từng ý của khóa với note hiện có: **đã có** / **thiếu** / **note đang sai**. "Note hiện có" là cả workspace: search Notion theo từng thuật ngữ chính trước khi kết luận một ý là mới.
 
-Mỗi ý định đưa vào note phải qua **2 câu hỏi**:
+**Mới chưa đủ, phải quan trọng.** Note chưa có một ý không phải là lý do để thêm ý đó. Một bài không thêm gì vào note là kết quả bình thường: không sửa Notion, chỉ báo trong chat.
 
-1. **Bỏ ý này thì người đọc mất gì?** Trả lời được cụ thể (hiểu sai cái gì, làm hỏng cái gì) thì giữ. Không trả lời được thì bỏ.
-2. **Đổi sang tool khác thì ý này còn đúng không?** Ý chỉ đúng với 1 thư viện (các bước gọi hàm, tham số, hành vi riêng của 1 bản) thì chỉ giữ khi user dùng đúng thư viện đó (xem memory). Không thì giữ phần khái niệm, bỏ phần thao tác.
+Mỗi ý định đưa vào note phải qua **3 câu hỏi**, hỏi theo thứ tự, trượt câu nào thì bỏ ngay:
+
+1. **Đây có phải kiến thức cốt lõi của chủ đề trang đích không?** Với các trang AI thì là kiến thức AI cốt lõi, hoặc lỗi làm hỏng app AI. Trang chủ đề khác (VD Terraform, Database) thì xét theo chủ đề của trang đó. Hỏng riêng ở app AI là: trả lời sai, tốn tiền LLM, vượt hạn mức LLM, lộ dữ liệu qua LLM, mất kết quả của agent chạy lâu. Lỗi mà app web nào cũng gặp thì không tính.
+2. **Bỏ ý này thì người đọc mất gì?** Phải nói được cụ thể: hiểu sai cái gì, làm hỏng cái gì. Bẫy kỹ thuật nào cũng trả lời được câu này, nên chỉ hỏi sau khi đã qua câu 1.
+3. **Đổi sang tool khác thì ý này còn đúng không?** Ý chỉ đúng với 1 thư viện (các bước gọi hàm, tham số, hành vi riêng của 1 bản) thì chỉ giữ khi user dùng đúng thư viện đó (xem memory). Không thì giữ phần khái niệm, bỏ phần thao tác.
 
 **Thường giữ:**
 - Khái niệm cốt lõi và cách nó hoạt động.
-- Bẫy hay gặp, lỗi phổ biến (thành dòng `Dễ nhầm:`).
+- Bẫy hay gặp, lỗi phổ biến của app AI (thành dòng `Dễ nhầm:`).
 - Tiêu chí chọn giữa các cách làm (khi nào dùng A, khi nào dùng B).
 - Code, khi đúng ngôn ngữ và tool user dùng (VD trang Redis chỉ JavaScript → dịch notebook Python sang JS, kiểm API bằng context7). Comment trong code chỉ giải thích lý do.
 
@@ -59,21 +62,28 @@ Mỗi ý định đưa vào note phải qua **2 câu hỏi**:
 - Lịch sử, giai thoại, phép tính dài chỉ để minh họa.
 - Kết quả chạy thử, log, tham chiếu riêng của khóa ("module 3", "notebook", "như video trước").
 - Setup: cài đặt, tạo tài khoản, lệnh CLI, cấu hình env.
+- Kiến thức web, DevOps chung, khi trang đích là trang AI: mã HTTP, proxy, CORS, health check, Docker, tách process.
+- Lỗi tìm thấy khi đọc code của khóa: báo trong chat. Chỉ đưa vào note khi qua đủ 3 câu hỏi.
 
 **Mỗi chủ đề chỉ nằm ở một chỗ.** Ý đã có ở mục khác hoặc trang khác thì trỏ tới đó (mention trang + tên mục), không chép lại.
 
 ## 3. Viết
 
+Ưu tiên theo thứ tự: **dễ hiểu**, rồi câu từ gãy gọn, rồi mới đến ngắn. Bản ngắn hơn mà khó hiểu hơn thì giữ bản dài.
+
 **Câu**
-- Mỗi câu một ý. Câu có từ 2 mệnh đề trở lên thì tách.
+- **Mỗi câu 1 ý, và phải đủ ai làm gì.** Chỉ tách khi câu có 2 ý khác nhau. Giữ các từ nối như "nếu", "thì", "vì", "nhưng".
+  - Sai: "Phiên mới, lịch sử trống, bot vẫn biết tên." Đúng: "Ở phiên mới, lịch sử còn trống nhưng bot vẫn biết tên."
+- **Dùng đúng từ trang đang dùng.** VD trang dùng "hội thoại" thì không viết "cuộc chat".
+- Không nói tắt kiểu "cũng bị y hệt", "cũng làm vậy". Nói thẳng chuyện gì xảy ra.
 - Chủ ngữ rõ: gọi thẳng tên, không dùng "nó", "phần này", "số đó".
-- Không chữ gượng, không câu bị động dồn động từ, không đuôi thừa ("hơn cần thiết").
+- Dùng từ thường ngày. Không xếp nhiều động từ liền nhau (VD "được thêm, sửa"), không thêm đuôi thừa (VD "chậm hơn cần thiết").
 - Không dùng `=` thay động từ (trừ công thức). Không nối quá 2 mũi tên `→` liền.
 - Không có chữ chỉ người viết cần ("xem nhãn bên dưới", "như đã nói").
 - Nhiều trường hợp song song → bullet cùng khuôn.
 
 **Bullet và list** (mỗi câu đúng 1 ý vẫn chưa đủ: 1 bullet 4 câu vẫn nặng)
-- Mỗi bullet tối đa 2 câu. Cần nhiều hơn thì tách thành bullet con, hoặc nhãn ngắn kèm bullet con.
+- Mỗi bullet tối đa 2 câu, không tính nhãn đậm ở đầu. Cần nhiều hơn thì tách thành bullet con. Không dồn 3 ý vào 2 câu cho đủ giới hạn.
 - Các bullet trong 1 list mở đầu cùng 1 kiểu: cùng có nhãn đậm, hoặc cùng mở bằng điều kiện, hoặc cùng mở bằng hành động.
 - Ý chính đặt đầu bullet, ví dụ và giải thích theo sau.
 - Mục kiểu "khi nào nên X", "vì sao cần X" phải nói rõ X giúp gì trong từng trường hợp. Không để người đọc tự suy.
@@ -106,18 +116,23 @@ Note "phẳng" (nhiều đoạn, nhiều bảng nối nhau không nhãn) thì kh
 - **Nhóm nhiều item cùng loại**: toggle cha, mỗi item 1 toggle con; phần so sánh, cách chọn để ở thân toggle cha.
 - **Toggle dài** thì chia bằng nhãn đậm không dấu hai chấm, đứng riêng 1 dòng. Nhãn cùng kiểu trên cả trang.
 - Đặt nguyên tắc trước bảng tra cứu.
+- **Đã tách toggle cho 1 trong N cách (lớp, loại) thì cả N cách đều có toggle**, không bỏ cách nào vì ngắn, không tách 1 cách thành 2 toggle. N thứ đều ngắn thì để chung 1 bảng hoặc 1 list, không cần toggle. Các toggle đó dùng cùng bộ nhãn, VD "Chạy thế nào", "Dễ sai ở đâu".
+- Không dùng khái niệm mà mục sau mới giải thích. Gặp thì chuyển toggle xuống sau mục đó.
 
 ## 5. Kiểm tra trước khi đăng
 
 ### Mặc định (luôn làm, không gọi subagent)
 
 1. Viết bản nháp đầy đủ ra **file tạm**, **chưa gọi Notion**. Sửa phần có sẵn thì bản nháp gồm cả toggle chứa chỗ sửa, không chỉ câu được sửa.
-2. Chạy `node ~/.claude/skills/notion-course-notes/lint-notes.js <file nháp>`. Script đánh dấu bullet hơn 2 câu, đoạn hơn 3 câu, câu hơn 30 chữ, chủ ngữ mơ hồ, `=` thay động từ, hơn 2 mũi tên, chữ chỉ người viết cần, ô bảng nhiều câu, list lệch khuôn. Sửa đến khi script in `OK`, hoặc từng cảnh báo còn lại có lý do giữ (VD công thức, sơ đồ).
-3. Tự đọc lại bản nháp **1 lượt**, như người chưa học khóa. Với từng câu và từng ô bảng, hỏi:
+2. Chạy `node ~/.claude/skills/notion-course-notes/lint-notes.js <file nháp>`. Script đánh dấu bullet hơn 2 câu, đoạn hơn 3 câu, câu hơn 30 chữ, chủ ngữ mơ hồ, câu nói tắt, `=` thay động từ, hơn 2 mũi tên, chữ chỉ người viết cần, ô bảng nhiều câu, list lệch khuôn. Sửa đến khi script in `OK`, hoặc từng cảnh báo còn lại có lý do giữ (VD công thức, sơ đồ).
+3. **Soát cấu trúc cả trang** (bắt buộc khi thêm, chuyển, đổi tên toggle): chạy `node ~/.claude/skills/notion-course-notes/outline-notes.js <file>` trên **cả trang sau khi sửa**, không chỉ phần vừa sửa. Sửa hết cảnh báo, rồi trả lời 3 câu hỏi script in ở cuối. Lỗi cấu trúc chỉ lộ ra khi đặt các toggle cạnh nhau, đọc từng toggle riêng không thấy.
+4. Tự đọc lại bản nháp **1 lượt**, như người chưa học khóa. **Câu nào sửa sau lượt đọc này, kể cả chỉ đổi vài chữ sau khi review, thì đọc lại câu đó trước khi đăng.** Với từng câu và từng ô bảng, hỏi:
+   - Đọc riêng câu này thì có biết ai làm gì không? Không biết thì viết lại theo khuôn "Khi A, B làm C".
+   - Câu có từ nào trang chưa dùng không? Có thì grep trang, xem trang đang gọi thứ đó là gì.
    - Câu có hơn 1 ý không? Có phải đoán chủ ngữ, đoán "cái đó" là gì không?
    - Thuật ngữ đã được giải nghĩa trong chính toggle đó chưa?
    - Chỗ nói số lượng, vị trí, thời gian đã có ví dụ số chưa?
-   - Ý này qua được 2 câu hỏi ở mục 2 không? Có trùng chỗ khác không? Chỗ khóa học sai đã có `Dễ nhầm:` chưa?
+   - Ý này qua được 3 câu hỏi ở mục 2 không? Có trùng chỗ khác không? Chỗ khóa học sai đã có `Dễ nhầm:` chưa?
 
 Không cần ghi bảng kết quả cho phần mặc định.
 
