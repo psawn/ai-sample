@@ -1,19 +1,27 @@
 // =======================================================================
 // GRAPH: Định nghĩa luồng Agentic RAG.
 //
-// Luồng chính: retrieve -> grade_documents -> generate -> END
+// Tên gọi: thư mục này đặt tên là Agentic RAG, nhưng LangChain gọi kiểu luồng này là Hybrid RAG.
+// - Hybrid RAG : có thêm bước kiểm tra tài liệu và câu trả lời. Ở đây, code dựa vào kết quả kiểm tra để chọn nhánh.
+// - Agentic RAG: LLM tự quyết định khi nào gọi tool tìm kiếm, và tìm bằng câu nào.
 //
-// 3 điểm rẽ nhánh quyết định:
-// 1. routeQuestion (Bắt đầu):
-//    - Có trong vectorstore -> retrieve
-//    - Ngoài phạm vi -> websearch
-// 2. decideToGenerate (Sau khi chấm tài liệu):
-//    - Có tài liệu không liên quan -> websearch bổ sung
-//    - Tài liệu đạt chuẩn -> generate
-// 3. gradeGenerationGroundedInDocumentsAndQuestion (Sau khi sinh câu trả lời):
-//    - Bịa đặt (không dựa trên tài liệu) -> sinh lại (GENERATE)
-//    - Đúng tài liệu nhưng chưa trả đúng ý câu hỏi -> tìm thêm (WEBSEARCH)
-//    - Đạt cả 2 yêu cầu -> kết thúc (END)
+// Luồng xử lý ([1], [2], [3] là 3 chỗ rẽ nhánh):
+//
+//   câu hỏi ─> [1] tìm ở đâu?
+//               ├─ trong kho ─> retrieve ─> grade_documents ─> [2] có chunk nào không liên quan không?
+//               │                                               ├─ không ─> generate
+//               │                                               └─ có ────> websearch ─> generate
+//               └─ trên web ──> websearch ─> generate
+//
+//   generate ─> [3] câu trả lời đạt chưa?
+//                ├─ có ý không nằm trong tài liệu ───────────────> generate (viết lại) ─> [3]
+//                ├─ dựa trên tài liệu nhưng chưa đúng ý câu hỏi ─> websearch ─> generate ─> [3]
+//                └─ đạt ─────────────────────────────────────────> END
+//
+// Hàm chọn nhánh:
+// [1] routeQuestion
+// [2] decideToGenerate
+// [3] gradeGenerationGroundedInDocumentsAndQuestion
 // =======================================================================
 
 const { StateGraph, START, END } = require("@langchain/langgraph");
