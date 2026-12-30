@@ -132,6 +132,16 @@ Trong ví dụ này, planner, responder và output guardrail mỗi bước gọi
 
 ### Luồng 3: viết báo cáo
 
+Khác gì hỏi đáp:
+
+| | Hỏi đáp (luồng 2) | Viết báo cáo (luồng 3) |
+|---|---|---|
+| Dùng khi | User có 1 câu hỏi cụ thể. VD "Xem log của Job bị lỗi thế nào?" | User muốn hiểu cả 1 chủ đề. VD "Theo dõi và sửa Kubernetes Job bị lỗi" |
+| Tìm ở đâu | Trong kho tài liệu | Trong kho tài liệu và trên web |
+| Tìm thế nào | Tìm theo câu hỏi của user. Thiếu thông tin thì không tìm thêm | Tách chủ đề thành các câu hỏi con, rồi tìm riêng từng câu. Câu nào còn thiếu thông tin thì tìm thêm 1 lần |
+| User nhận được | Câu trả lời trong đoạn chat. User có thể hỏi tiếp | Báo cáo có phần tóm tắt và các mục nội dung. User có thể mở lại ở mục "Báo cáo" |
+| Trong lúc chờ | User chưa gửi được câu tiếp theo | User vẫn chat bình thường |
+
 Từ cần biết:
 
 - **job**: 1 yêu cầu viết báo cáo, là 1 dòng trong bảng `research_jobs` của Postgres. Mỗi job có 1 trong 4 trạng thái:
@@ -141,33 +151,51 @@ Từ cần biết:
   - `failed`: đã thử 3 lần mà không được.
 - **worker**: chương trình `research-worker.js`, chạy riêng với server. Worker lấy từng job ra viết.
 - **Tavily**: dịch vụ tìm web, trả về đoạn text liên quan của từng trang.
+- **câu hỏi con**: LLM tách chủ đề thành 2 tới 4 câu, rồi app tìm riêng từng câu.
+- **claim**: 1 ý lấy ra từ nguồn, kèm câu chép nguyên văn từ nguồn đó để làm bằng chứng.
+- **writingRequest**: yêu cầu của user về cách viết, gồm ngôn ngữ, phong cách, bố cục, độ dài.
 
 User có 2 cách để yêu cầu báo cáo. Cả 2 cách dùng chung hàng đợi và giới hạn 5 báo cáo trong 24 giờ.
 
 | | Bấm nút "Viết báo cáo" | Nhắn trong chat |
 |---|---|---|
-| User nhập | Chủ đề, VD "Redis persistence" | Câu yêu cầu, VD "viết báo cáo về Redis persistence" |
-| Chủ đề lấy từ đâu | Đúng chữ user nhập | Planner lấy ra từ câu của user và lịch sử chat. VD đang nói về CronJob thì "viết báo cáo về cái này đi" cũng được |
+| User nhập | Chủ đề, VD "Redis persistence". Kèm yêu cầu về cách viết cũng được, VD "k8s, viết vui vẻ" | Câu yêu cầu, VD "viết báo cáo về Redis persistence" |
+| Chủ đề và cách viết lấy từ đâu | LLM tách ra từ chữ user nhập | Planner lấy ra từ câu của user và lịch sử chat. VD đang nói về CronJob thì "viết báo cáo về cái này đi" cũng được |
 | User thấy gì | Trang báo cáo mở ra ngay | Câu "Đã nhận yêu cầu..." kèm nút "Mở báo cáo". User vẫn ở trong đoạn chat |
+
+App tách yêu cầu của user thành 2 phần, vì mỗi phần dùng cho 1 việc. VD user nhắn "báo cáo về k8s, viết vui vẻ, dưới 500 từ":
+
+| Phần | Giá trị | Dùng để |
+|---|---|---|
+| Chủ đề | `k8s` | Tìm thông tin. Lẫn chữ "viết vui vẻ" vào thì dễ tìm ra kết quả lạc đề |
+| `writingRequest` | `Write in Vietnamese. Cheerful tone. Under 500 words.` | Đưa cho LLM viết báo cáo. LLM này không thấy câu của user, nên thiếu phần này thì báo cáo về `k8s` ra tiếng Anh |
+
+- User không nói ngôn ngữ thì báo cáo dùng ngôn ngữ của câu yêu cầu. Câu chỉ có thuật ngữ, VD `k8s`, thì dùng tiếng Việt.
+- User xin bỏ nguồn hoặc tự thêm số liệu thì app không làm theo.
+- Độ dài chỉ được dặn trong prompt, code không đếm. Vì vậy báo cáo có lúc vẫn dài hơn user xin.
 
 VD user bấm nút với chủ đề "Processing a work queue in parallel with Kubernetes Jobs":
 
 ```
 User bấm "Viết báo cáo"
   │
-  ├─ 1. server.js         guardrail kiểm tra chủ đề, giống bước 2 của luồng 2
+  ├─ 1. server.js         LLM tách chủ đề và cách viết, rồi guardrail kiểm tra, giống bước 2 của luồng 2
   ├─ 2. server.js         ghi job vào Postgres (queued), trả lời trang chat ngay
   │                       Từ lúc này, trang chat cứ 3 giây hỏi server 1 lần: báo cáo xong chưa?
   │
   ├─ 3. worker            nhận job (running), rồi viết báo cáo:
-  │       search            tìm trong kho và trên web        → 5 chunk, 5 trang web
-  │       write             LLM viết báo cáo từ 10 nguồn đó  → "... from a shared queue [1][7]"
+  │       plan              LLM tách chủ đề                    → 3 câu hỏi con
+  │       search            tìm từng câu trong kho và trên web → 15 nguồn
+  │       extract           LLM lấy các claim ra từ nguồn      → 18 claim, cả 3 câu còn thiếu ý
+  │       search            tìm lại 3 câu đó bằng cách hỏi khác → thêm 20 nguồn
+  │       extract           lấy claim từ 20 nguồn mới          → thêm 17 claim
+  │       write             LLM viết báo cáo từ 35 claim       → "... until the queue is empty [3]"
   │       output guardrail  kiểm tra báo cáo, giống bước 7 của luồng 2
   │
   └─ 4. worker            lưu báo cáo (done). Trang chat hiện báo cáo kèm nguồn
 ```
 
-Trong ví dụ này, nguồn 1 là chunk trong kho, nguồn 7 là trang web.
+Trong ví dụ này, nguồn 3 là chunk trong kho, nguồn 2 là trang web. App chỉ tìm lại tối đa 1 lần. Lần đầu đã đủ ý thì bỏ qua bước này.
 
 Nhắn trong chat thì chỉ khác ở đầu: câu của user đi qua bước 1 đến 4 của luồng 2, rồi `graph.js` ghi job vào Postgres. Phần của worker giống hệt.
 
@@ -176,19 +204,21 @@ Job `done` chưa chắc đã có báo cáo. Field `outcome` cho biết user nh�
 | `outcome` | Nghĩa là |
 |---|---|
 | `unverified` | Có báo cáo. App chưa đối chiếu từng câu với nguồn, nên user cần tự kiểm tra |
-| `not_enough_info` | Không tìm được nguồn nào, nên không viết |
+| `not_enough_info` | Không lấy được claim nào, nên không viết |
 | `blocked` | Output guardrail chặn báo cáo |
 
 **Khi có sự cố:**
 
 | Chuyện gì xảy ra | App làm gì |
 |---|---|
-| Tìm trên web bị lỗi | Vẫn viết bằng chunk trong kho, và ghi rõ trong báo cáo. Kho cũng không có gì thì tính là viết bị lỗi |
+| Tìm trên web bị lỗi | Vẫn viết bằng các nguồn tìm được, và ghi rõ trong báo cáo. Không lấy được claim nào thì tính là viết bị lỗi |
+| Tìm lại rồi mà 1 câu hỏi con vẫn không có claim nào | Báo cáo ghi rõ là không tìm được phần đó |
 | User đóng trang | Worker vẫn viết. Mở lại trang thì báo cáo còn ở mục "Báo cáo" |
 | Viết bị lỗi, hoặc quá 3 phút | Chờ 30 giây rồi thử lại, lần sau chờ 60 giây. Lần thứ 3 vẫn lỗi thì job thành `failed` |
 | Tắt worker bằng Ctrl+C lúc đang viết | Worker trả job về hàng đợi. Bật lại worker thì job được viết lại từ đầu |
 | Worker chết đột ngột | Sau tối đa 2 phút, worker khác được nhận lại job đó. Đã thử đủ 3 lần thì job thành `failed` |
-| Gửi lại chủ đề đang viết dở | Không tạo job mới, mở lại job đang có |
+| Gửi lại chủ đề đang viết dở, cùng cách viết | Không tạo job mới, mở lại job đang có |
+| Gửi lại chủ đề đang viết dở, khác cách viết, VD đổi sang tiếng Anh | Tạo job mới |
 
 ## Vì sao làm như vậy
 
@@ -226,8 +256,17 @@ Job `done` chưa chắc đã có báo cáo. Field `outcome` cho biết user nh�
 - Semantic cache chạy trước planner. VD cache đang có câu "Giải thích autoscaling trong Kubernetes", rồi user nhắn "viết báo cáo về autoscaling trong Kubernetes".
 - Nếu LLM kiểm tra coi 2 câu này cùng ý, user nhận lại câu trả lời ngắn đã lưu và không có báo cáo nào. Vì vậy prompt của `cache.js` ghi rõ 2 loại yêu cầu này khác nhau.
 
+**Vì sao báo cáo phải tách chủ đề thành các câu hỏi con?**
+- Tìm 1 lần bằng cả chủ đề thì dễ bỏ sót đoạn chỉ nói về 1 phần của chủ đề. VD chủ đề "Monitoring and troubleshooting failed Kubernetes Jobs" không tìm ra đoạn nói về `ttlSecondsAfterFinished`, dù kho có đoạn đó.
+- LLM viết báo cáo chỉ được dùng thông tin tìm được. Đoạn nào không tìm ra thì báo cáo thiếu ý đó.
+
+**Vì sao không đưa thẳng nguồn cho LLM viết báo cáo, mà phải lấy claim trước?**
+- App cần biết câu hỏi con nào chưa có claim hoặc mới được trả lời một phần, để tìm lại đúng những câu đó.
+- LLM có lúc tự bịa thêm ý. Mỗi claim phải kèm câu trích, và code bỏ claim có câu trích không nằm trong nguồn. Khi so, code bỏ qua khác biệt về dấu câu, rồi thay câu trích bằng đúng đoạn gốc trong nguồn.
+- Code chỉ kiểm tra được câu trích có thật hay không. LLM vẫn có thể hiểu sai câu trích, nên báo cáo vẫn mang nhãn "chưa được đối chiếu".
+
 **Vì sao viết báo cáo ở worker, không viết ngay trong server?**
-- Bản hiện tại viết 1 báo cáo mất khoảng 5 giây, nhưng LLM bận thì có thể lên tới vài phút.
+- Viết 1 báo cáo thường mất khoảng 10 tới 30 giây, nhưng LLM bận thì có thể lên tới vài phút.
 - Nếu viết trong server thì khởi động lại server là mất báo cáo đang viết. Job nằm trong Postgres nên không mất.
 
 **Worker chết khi đang viết dở, worker khác viết lại thì có bị lẫn 2 bản không?**
@@ -254,7 +293,7 @@ Muốn đọc code thì bắt đầu với `server.js`. Muốn hiểu riêng 1 l
 | | `output-guard.js` | Output guardrail (bước 7) |
 | 3. Báo cáo | `research-jobs.js` | Tạo, nhận, lưu job trong Postgres |
 | | `research-worker.js` | Lấy từng job ra viết |
-| | `research-graph.js` | Các bước viết báo cáo: search, write, output guardrail |
+| | `research-graph.js` | Các bước viết báo cáo: plan, search, extract, write, output guardrail |
 | Dùng chung | `auth.js`, `rate-limit.js` | Đăng nhập, giới hạn số câu hỏi của mỗi user |
 | | `config.js`, `clients.js` | Đọc `.env`, kết nối Qdrant, Ollama, Bifrost, Postgres |
 | | `step-log.js` | In từng bước ra terminal |
@@ -368,7 +407,7 @@ Mỗi user chỉ thấy hội thoại của mình. Cache câu trả lời cũng 
 | `GET /threads` | 50 hội thoại gần nhất của user đang đăng nhập, mới nhất đứng đầu |
 | `GET /threads/:id` | Tin nhắn của 1 hội thoại, kèm nguồn (không có các bước). Field `guardrail` ghi lý do khi câu hỏi bị chặn, bị từ chối hoặc gặp lỗi, VD `"OFF_TOPIC"`. Các tin khác là `null` |
 | `DELETE /threads/:id` | Xóa lịch sử của 1 hội thoại. Hội thoại đang trả lời thì trả lỗi 409 |
-| `POST /research` | Body `{ "topic": "..." }`. Tạo yêu cầu viết báo cáo, trả 202 kèm `job_id`. Đang viết dở chủ đề đó thì trả 200 kèm `job_id` cũ. Chủ đề rỗng, quá 500 ký tự, hoặc có chuỗi giống API key, token (các mẫu ở đầu `output-guard.js`) thì trả lỗi 400. Guardrail chặn thì trả lỗi 422. Quá 5 báo cáo trong 24 giờ, hoặc gửi quá 10 lần mỗi phút (đếm chung với câu hỏi) thì trả lỗi 429 |
+| `POST /research` | Body `{ "topic": "..." }`. `topic` có thể kèm yêu cầu về cách viết. Tạo yêu cầu viết báo cáo, trả 202 kèm `job_id`. Đang viết dở chủ đề đó, cùng cách viết, thì trả 200 kèm `job_id` cũ. Chủ đề rỗng, quá 500 ký tự, hoặc có chuỗi giống API key, token (các mẫu ở đầu `output-guard.js`) thì trả lỗi 400. Guardrail chặn thì trả lỗi 422. Quá 5 báo cáo trong 24 giờ, hoặc gửi quá 10 lần mỗi phút (đếm chung với câu hỏi) thì trả lỗi 429 |
 | `GET /research` | 20 báo cáo gần nhất của user đang đăng nhập, mới nhất đứng đầu |
 | `GET /research/:jobId` | Trạng thái của 1 báo cáo. Viết xong thì có thêm nội dung và nguồn |
 | `GET /graph` | Sơ đồ graph dạng Mermaid, dán vào https://mermaid.live để xem hình |
@@ -394,7 +433,7 @@ Cần Qdrant (đã ingest), Bifrost, Ollama đang chạy và `TAVILY_API_KEY` tr
 
 | Lệnh | Làm gì |
 |---|---|
-| `node 07-ai-security-bootcamp/06-enterprise-rag/research-graph.js "chủ đề"` | Tìm trong kho tài liệu và trên web, rồi viết báo cáo có trích nguồn. Chủ đề nên viết bằng tiếng Anh. Thêm `--no-prompts` để không in system prompt |
+| `node 07-ai-security-bootcamp/06-enterprise-rag/research-graph.js "chủ đề"` | Tìm trong kho tài liệu và trên web, rồi viết báo cáo có trích nguồn. Thêm `--no-prompts` để không in system prompt |
 | `node 07-ai-security-bootcamp/06-enterprise-rag/evals/research-eval.js` | Viết và chấm báo cáo cho 5 chủ đề mẫu, khoảng 5 phút. Kết quả lưu ở `data/eval-results/` |
 | `... research-eval.js --ids 1,3` | Như trên, chỉ với chủ đề 1 và 3 |
 | `node --test 07-ai-security-bootcamp/06-enterprise-rag/tests/research-graph.test.js` | Test luồng viết báo cáo bằng LLM giả, không tốn request Groq và Tavily |
@@ -403,12 +442,12 @@ Cần Qdrant (đã ingest), Bifrost, Ollama đang chạy và `TAVILY_API_KEY` tr
 Viết báo cáo từ trang chat: bật `server.js` và `research-worker.js` như mục [Chạy app](#chạy-app), nhập chủ đề vào ô chat, rồi bấm "Viết báo cáo". Hoặc nhắn "viết báo cáo về ..." như một câu chat bình thường.
 
 - Nhắn "viết báo cáo giúp tôi" ở câu đầu tiên mà không nói chủ đề thì guardrail coi là lạc đề → ghi luôn chủ đề trong câu.
-- Nhắn xin báo cáo tiếng Anh mà chủ đề app nhận vẫn là tiếng Việt → nhập chủ đề bằng tiếng Anh rồi bấm nút. Báo cáo được viết bằng ngôn ngữ của chủ đề.
+- Báo cáo sai ngôn ngữ hoặc sai cách viết → xem cột `writing_request` của job trong bảng `research_jobs`. Cột này sai thì sửa `REPORT_RULES` trong `graph.js`. Cột này đúng thì sửa `buildWriterPrompt` trong `research-graph.js`.
 - Báo cáo "đang chờ" lâu → xem worker đã chạy chưa. Worker đang chạy thì có thể đang viết báo cáo khác, hoặc báo cáo này vừa bị lỗi và đang chờ thử lại.
 - Báo cáo bị "lỗi" → xem log của worker, hoặc cột `error` trong bảng `research_jobs`.
 - Mỗi user viết được 5 báo cáo trong 24 giờ, tính cả báo cáo lỗi. Đổi số này ở `MAX_REPORTS_PER_DAY` trong `research-jobs.js`.
-- Eval đọc lại kết quả tìm web đã lưu ở `data/research-web.json`. Muốn tìm lại trên web thì xóa file này.
-- Eval báo `fallback` → Groq lỗi hoặc hết lượt, nên provider khác viết báo cáo. Xem lỗi ở http://localhost:8091, rồi chạy lại chủ đề đó.
+- Eval đọc lại kết quả tìm web đã lưu ở `data/research-web.json`, nếu câu tìm giống hệt lần trước. Muốn tìm lại hết trên web thì xóa file này.
+- Eval báo `fallback` → Groq lỗi, và có bước do model khác gpt-oss trả lời. Xem lỗi ở http://localhost:8091, rồi chạy lại chủ đề đó.
 
 ## Hỏi đáp qua agent graph
 

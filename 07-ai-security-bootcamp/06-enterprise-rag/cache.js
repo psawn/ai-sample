@@ -90,7 +90,7 @@ const { withLog } = require("./step-log");
 // - cách chọn chunk
 // - luật của guardrail (thư mục nemo/) hoặc của output guardrail (output-guard.js)
 // Quên tăng thì user vẫn nhận câu trả lời cũ tới khi hết TTL.
-const ANSWER_VERSION = "v16";
+const ANSWER_VERSION = "v17";
 const KEY_PREFIX = `rag:answer:${ANSWER_VERSION}:`;
 const INDEX_NAME = `idx:rag:answer:${ANSWER_VERSION}`;
 const TTL_SECONDS = 60 * 60;

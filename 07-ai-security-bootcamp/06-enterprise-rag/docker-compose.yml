@@ -19,6 +19,9 @@ services:
     image: qdrant/qdrant:latest
     ports:
       - "127.0.0.1:6333:6333" # REST API, dashboard: http://localhost:6333/dashboard
+    environment:
+      # Phải lâu hơn 10 giây của client. Mặc định là 5 giây: client dùng lại kết nối Qdrant vừa đóng và báo "other side closed".
+      QDRANT__SERVICE__HTTP_KEEP_ALIVE_TIMEOUT_SEC: 15
     volumes:
       - qdrant-data:/qdrant/storage
 

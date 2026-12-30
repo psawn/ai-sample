@@ -5,12 +5,14 @@
 // Từ cần biết:
 // - writer: LLM viết báo cáo.
 // - judge: LLM chấm báo cáo, khác model với writer (helpers/judge.js).
-// - source: 1 đoạn text graph tìm được và đưa cho writer.
-//   Đó là 1 chunk của kho tài liệu, hoặc đoạn text Tavily lấy từ 1 trang web.
+// - source: 1 đoạn text graph tìm được. Đó là 1 chunk của kho tài liệu, hoặc đoạn text Tavily lấy từ 1 trang web.
+// - question: 1 câu hỏi con mà graph tách ra từ chủ đề, rồi đem đi tìm.
+// - claim của graph: 1 ý graph lấy ra từ source để đưa cho writer. Judge không chấm các claim này.
 // - point: 1 ý mà báo cáo tốt phải có. Mỗi chủ đề có sẵn 8 point trong TOPICS.
-// - claim: 1 ý judge tách ra từ báo cáo để kiểm tra citation.
-// - fallback: Groq lỗi hoặc hết lượt, nên Bifrost chuyển sang provider khác để viết.
+// - claim của judge: 1 ý judge tách ra từ báo cáo để kiểm tra citation.
+// - fallback: có ít nhất 1 lần gọi LLM do model khác gpt-oss trả lời, vì Groq bị lỗi.
 //   Báo cáo này vẫn được chấm và in ra, nhưng không được tính vào điểm trung bình.
+//   Cloudflare trả lời bằng gpt-oss thì vẫn tính.
 //
 // 2 điểm chính, từ 0 tới 1:
 //   Coverage: báo cáo có đủ ý không? Điểm là số point có trong báo cáo / tổng số point.
@@ -31,8 +33,9 @@
 // So 2 bản graph: mỗi bản chạy ít nhất 2 lần, rồi so điểm trung bình của cùng các chủ đề.
 // Writer viết mỗi lần một khác, nên cùng 1 bản graph, điểm của 1 chủ đề vẫn có thể lệch vài phần mười.
 //
-// Kết quả tìm web được lưu vào data/research-web.json ở lần chạy đầu. Các lần sau đọc lại file này,
-// để điểm không đổi chỉ vì trang web đổi. Muốn tìm lại thì xóa file.
+// Kết quả tìm web được lưu vào data/research-web.json theo từng câu tìm. Gặp lại đúng câu đó thì đọc từ file,
+// để điểm không đổi chỉ vì trang web đổi. LLM có thể tách chủ đề mỗi lần một khác, và câu mới thì vẫn phải tìm trên web.
+// Muốn tìm lại hết thì xóa file.
 //
 // Chạy từ gốc repo:
 //   node 07-ai-security-bootcamp/06-enterprise-rag/evals/research-eval.js            → chấm 5 chủ đề, khoảng 5 phút
@@ -66,8 +69,7 @@ const { judge, JUDGE_MODEL } = require("./helpers/judge");
 const GRAPH_NODES = Object.keys(researchGraph.nodes).filter(
   (name) => name !== "__start__",
 );
-// Groq chỉ cho 8000 token mỗi phút, mà 1 báo cáo tốn khoảng 5500 token.
-// Viết 2 báo cáo trong cùng 1 phút thì dễ vượt giới hạn, và báo cáo sau có thể bị fallback.
+// Groq chỉ cho mỗi model 8000 token mỗi phút. Viết 2 báo cáo trong cùng 1 phút thì dễ vượt giới hạn.
 const WRITER_GAP_MS = 60_000;
 
 const RESULTS_DIR = path.join(config.DATA_DIR, "eval-results");
@@ -165,7 +167,8 @@ async function searchSavedWeb(query, signal) {
 /**
  * Viết báo cáo cho 1 chủ đề.
  *
- * @returns {Promise<{report: string, outcome: string, sources: object[], writerPrompt: string, seconds: number, llmCalls: object[]}>}
+ * @returns {Promise<{report: string, outcome: string, questions: object[], missing: number[], searchRound: number, sources: object[], claims: object[], writerPrompt: string, seconds: number, llmCalls: object[]}>}
+ * questions, missing, searchRound, claims: state của graph. Lưu lại để biết báo cáo thiếu ý vì tìm không ra, hay vì writer bỏ sót.
  * writerPrompt: system prompt đã gửi cho writer. Lưu lại để so được 2 lần chạy chỉ khác nhau ở prompt.
  * llmCalls: các lần gọi LLM thành công, không tính output guardrail.
  * VD [{ model: "openai/gpt-oss-120b", inputTokens: 3200, outputTokens: 1900 }].
@@ -198,7 +201,11 @@ async function runGraph(topic) {
   return {
     report: state.report,
     outcome: state.outcome,
+    questions: state.questions,
+    missing: state.missing,
+    searchRound: state.searchRound,
     sources: state.sources,
+    claims: state.claims,
     writerPrompt: state.writerPrompt,
     seconds: (Date.now() - start) / 1000,
     llmCalls,
@@ -319,16 +326,28 @@ function indent(text, spaces) {
   return String(text).replace(/^/gm, " ".repeat(spaces));
 }
 
-// Groq trả tên model là "openai/gpt-oss-120b". Provider khác trả tên khác, VD "gemini-3.5-flash", "@cf/openai/gpt-oss-120b".
+// Groq trả tên model là "openai/gpt-oss-120b", Cloudflare trả "@cf/openai/gpt-oss-120b". Model khác thì tên không có "gpt-oss".
 const isFallback = ({ llmCalls }) =>
-  llmCalls.some(({ model }) => !model.startsWith("openai/"));
+  llmCalls.some(({ model }) => !model.includes("gpt-oss"));
 
 function printResult(result) {
-  const { sources, coverage, citation } = result;
+  const { questions, missing, sources, claims, coverage, citation } = result;
   console.log(`\n===== Chủ đề ${result.id}: ${result.topic}`);
-  console.log("\n  Source đưa cho writer:");
-  for (const { number, name, url, text } of sources) {
-    console.log(`    [${number}] ${url ?? name} (${text.length} ký tự)`);
+  console.log(`\n  Question (tìm ${result.searchRound} lần):`);
+  for (const { id, question } of questions) {
+    console.log(
+      `    ${id}. ${question}${missing.includes(id) ? " → còn thiếu" : ""}`,
+    );
+  }
+  console.log("\n  Source graph tìm được:");
+  for (const { number, round, name, url, text } of sources) {
+    console.log(
+      `    [${number}] lần ${round}: ${url ?? name} (${text.length} ký tự)`,
+    );
+  }
+  console.log("\n  Claim graph đưa cho writer:");
+  for (const { questionId, sourceNumber, text } of claims) {
+    console.log(`    câu ${questionId}, source [${sourceNumber}]: ${text}`);
   }
   console.log(`\n  Báo cáo (outcome: ${result.outcome}):`);
   console.log(indent(result.report, 4));

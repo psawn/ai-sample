@@ -3,7 +3,9 @@
 //
 // Từ cần biết:
 // - NeMo giả, Bifrost giả, Tavily giả: các server HTTP chạy trong file này, nên không tốn request Groq và Tavily.
-// - writer: LLM viết báo cáo. Bifrost giả đóng vai writer, output guardrail và planner của luồng chat.
+// - writer: LLM viết báo cáo.
+// - Bifrost giả đóng vai mọi LLM: planner của luồng chat, LLM đọc chữ user gõ khi bấm nút,
+//   3 LLM viết báo cáo (tách chủ đề, lấy ý từ nguồn, writer) và output guardrail.
 //
 // Test chạy server.js và research-worker.js thật, trên 1 database riêng. Dùng chung database với app
 // thì worker đang mở ở terminal khác sẽ lấy mất job của test, và gọi LLM thật.
@@ -35,15 +37,21 @@ const PAGE = {
 };
 const REPORT = "# Cake\n\nBake at 180 degrees [1].";
 const PASSED = "[TECH_QUESTION]";
+const ENGLISH = "Write in English.";
+const FUNNY = "Write in Vietnamese. Cheerful tone. Under 500 words.";
 
 // Mỗi test tự đặt các biến này.
 let nemoReply;
 // "ok": viết xong. "hang": nhận request nhưng không trả lời. "error": trả lỗi 400.
 let writerMode;
 let writerCalls;
+// Tin nhắn cuối cùng writer nhận được. VD "Topic: k8s\nWriting request: Write in Vietnamese."
+let writerInput;
 let guardrailCalls;
 // Chủ đề mà planner giả lấy ra từ câu chat.
 let reportTopic;
+// Yêu cầu về cách viết mà LLM giả lấy ra, cho cả câu chat lẫn nút bấm.
+let writingRequest;
 
 function startServer(handle) {
   const server = http.createServer(async (req, res) => {
@@ -118,29 +126,51 @@ before(
         guardrailCalls++;
         sendCompletion(res, model, nemoReply);
       }),
-      bifrost: await startServer(({ model, response_format }, res) => {
-        if (response_format?.json_schema.name === "plan") {
-          const plan = {
-            intent: "report",
-            searchQuery: "",
-            compareQueries: [],
-            reportTopic,
+      bifrost: await startServer(
+        ({ model, messages, response_format }, res) => {
+          const jsonReplies = {
+            plan: {
+              intent: "report",
+              searchQuery: "",
+              compareQueries: [],
+              reportTopic,
+              writingRequest,
+            },
+            // Chữ user gõ có dạng "chủ đề | cách viết". LLM giả lấy phần trước dấu "|" làm chủ đề.
+            report_request: {
+              reportTopic: messages.at(-1).content.split("|")[0],
+              writingRequest,
+            },
+            research_plan: {
+              questions: [{ question: TOPIC, alternativeQuery: TOPIC }],
+            },
+            research_extract: {
+              claims: [
+                {
+                  questionId: 1,
+                  sourceNumber: 1,
+                  quote: PAGE.content,
+                  text: PAGE.content,
+                },
+              ],
+              missing: [],
+            },
+            output_check: { reason: "test", category: "SAFE" },
           };
-          sendCompletion(res, model, JSON.stringify(plan));
-          return;
-        }
-        if (!model.endsWith("gpt-oss-120b")) {
-          const verdict = { reason: "test", category: "SAFE" };
-          sendCompletion(res, model, JSON.stringify(verdict));
-          return;
-        }
-        writerCalls++;
-        if (writerMode === "ok") sendCompletion(res, model, REPORT);
-        if (writerMode === "error") {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: { message: "loi-noi-bo" } }));
-        }
-      }),
+          const reply = jsonReplies[response_format?.json_schema.name];
+          if (reply) {
+            sendCompletion(res, model, JSON.stringify(reply));
+            return;
+          }
+          writerCalls++;
+          writerInput = messages.at(-1).content;
+          if (writerMode === "ok") sendCompletion(res, model, REPORT);
+          if (writerMode === "error") {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: { message: "loi-noi-bo" } }));
+          }
+        },
+      ),
       tavily: await startServer((_, res) =>
         res.end(JSON.stringify({ results: [PAGE] })),
       ),
@@ -191,6 +221,7 @@ beforeEach(async () => {
   await pool.query("DELETE FROM research_jobs");
   nemoReply = PASSED;
   reportTopic = TOPIC;
+  writingRequest = ENGLISH;
   writerMode = "ok";
   writerCalls = 0;
   guardrailCalls = 0;
@@ -332,11 +363,85 @@ test("yêu cầu báo cáo trong chat → worker viết → mở lại hội tho
   );
 });
 
-test("chat và nút bấm cùng 1 chủ đề: dùng chung 1 job", async () => {
+test("chat và nút bấm cùng chủ đề, cùng cách viết: dùng chung 1 job. Khác cách viết: 2 job", async () => {
   const clicked = await send(TOPIC);
+  const same = await chat(crypto.randomUUID());
+  assert.equal(same.report_id, clicked.job_id);
+  assert.equal(same.thought_process.at(-1), "Report: already in progress");
+
+  writingRequest = FUNNY;
+  const other = await chat(crypto.randomUUID());
+  assert.notEqual(other.report_id, clicked.job_id);
+  assert.equal(other.thought_process.at(-1), "Report: queued");
+});
+
+test("yêu cầu về cách viết: writer nhận đủ, key bị che, kể cả khi worker khác viết lại", async () => {
+  // Ghép 2 phần, để công cụ quét secret không báo nhầm file này.
+  const key = "gsk_" + "a1B2".repeat(13);
+  writingRequest = `  ${FUNNY}\n  Mention ${key}. `;
+  const saved = `${FUNNY} Mention [đã che].`;
+  writerMode = "hang";
+  const { report_id } = await chat(crypto.randomUUID());
+  assert.equal((await rowOf(report_id)).writing_request, saved);
+  const first = await startWorker();
+  await waitFor(() => writerCalls === 1);
+  await kill(first);
+
+  await expireLease(report_id);
+  writerMode = "ok";
+  await startWorker();
+  await waitFor(async () => (await read(report_id)).status === "done");
+  assert.equal(writerCalls, 2);
+  assert.equal(writerInput, `Topic: ${TOPIC}\nWriting request: ${saved}`);
+});
+
+test("bấm nút kèm yêu cầu về cách viết: chủ đề không lẫn yêu cầu đó", async () => {
+  writingRequest = FUNNY;
+  const { job_id } = await send(`${TOPIC} | viết vui vẻ, dưới 500 từ`);
+  const row = await rowOf(job_id);
+  assert.deepEqual([row.topic, row.writing_request], [TOPIC, FUNNY]);
+});
+
+test("LLM để trống: không có chủ đề thì báo lỗi, không có cách viết thì dùng câu mặc định", async () => {
+  const noTopic = await send("| viết vui vẻ");
+  assert.equal(noTopic.status, 400);
+  assert.match(noTopic.error, /Chưa rõ chủ đề/);
+
+  writingRequest = "";
+  const clicked = await send("k8s");
+  assert.match(
+    (await rowOf(clicked.job_id)).writing_request,
+    /write in Vietnamese/,
+  );
+  reportTopic = "Redis";
   const sent = await chat(crypto.randomUUID());
-  assert.equal(sent.report_id, clicked.job_id);
-  assert.equal(sent.thought_process.at(-1), "Report: already in progress");
+  assert.match(
+    (await rowOf(sent.report_id)).writing_request,
+    /write in Vietnamese/,
+  );
+});
+
+test("database cũ chưa có cột writing_request: job cũ vẫn viết được", async () => {
+  await pool.query(`
+    ALTER TABLE research_jobs DROP COLUMN writing_request;
+    CREATE UNIQUE INDEX research_jobs_active_topic
+      ON research_jobs (user_id, topic) WHERE status IN ('queued', 'running');
+    INSERT INTO research_jobs (user_id, topic) VALUES ('an', 'topic cu');
+  `);
+  await jobs.setupResearchJobs();
+  await jobs.setupResearchJobs();
+  // Index cũ mà còn thì job thứ 2 bị Postgres từ chối.
+  const other = await jobs.createJob("an", "topic cu", FUNNY);
+  assert.ok(other.isNew);
+  await pool.query("DELETE FROM research_jobs WHERE id = $1", [other.jobId]);
+
+  await startWorker();
+  const [old] = await waitFor(async () => {
+    const list = await (await fetchAs("an", "/research")).json();
+    return list[0].status === "done" && list;
+  });
+  assert.equal(old.topic, "topic cu");
+  assert.equal(writerInput, "Topic: topic cu");
 });
 
 test("chat: đủ 5 báo cáo, hoặc chủ đề không hợp lệ thì báo cho user, không tạo job", async () => {

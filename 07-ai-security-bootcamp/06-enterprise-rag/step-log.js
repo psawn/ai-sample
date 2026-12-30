@@ -40,6 +40,18 @@ function chunkLine(chunk, i) {
   return `${i + 1}. ${chunk.source}, chunk ${chunk.chunkIndex} (hạng Qdrant ${chunk.qdrantRank}, ${score})`;
 }
 
+/**
+ * In model đã trả lời và số token. Tên model cho biết provider nào đã trả lời:
+ *   "openai/gpt-oss-120b" là Groq, "gemini-3.5-flash" là Gemini, "@cf/openai/gpt-oss-120b" là Cloudflare.
+ */
+function logModel(message) {
+  logInfo(`Model trả lời: ${message.response_metadata.model_name}`);
+  const usage = message.usage_metadata;
+  if (usage) {
+    logInfo(`Token: ${usage.input_tokens} vào, ${usage.output_tokens} ra`);
+  }
+}
+
 const STEPS = {
   history: {
     title: "đọc lịch sử chat từ Postgres",
@@ -90,12 +102,19 @@ const STEPS = {
   },
   planner: {
     title: "LLM phân loại câu hỏi và viết lại để tìm tài liệu",
-    print: ({ intent, searchQuery, compareQueries, reportTopic }) => {
+    print: ({
+      intent,
+      searchQuery,
+      compareQueries,
+      reportTopic,
+      writingRequest,
+    }) => {
       logBlock("JSON planner trả về", {
         intent,
         searchQuery,
         compareQueries,
         reportTopic,
+        writingRequest,
       });
       const next = {
         technical: "→ tới retriever",
@@ -106,6 +125,10 @@ const STEPS = {
       };
       logInfo(next[intent]);
     },
+  },
+  report_request: {
+    title: "tách chủ đề và yêu cầu về cách viết",
+    print: (output) => logBlock("JSON LLM trả về", output),
   },
   report: {
     title: "ghi yêu cầu viết báo cáo vào hàng đợi",
@@ -152,39 +175,62 @@ const STEPS = {
     title: "LLM viết câu trả lời",
     print: (answer, systemPrompt) => {
       logPrompt("System prompt gửi responder", systemPrompt);
-      // Cho biết provider nào đã trả lời:
-      //   "openai/gpt-oss-120b" là Groq, "gemini-3.5-flash" là Gemini, "@cf/openai/gpt-oss-120b" là Cloudflare.
-      logInfo(`Model trả lời: ${answer.response_metadata.model_name}`);
-      const usage = answer.usage_metadata;
-      if (usage) {
-        logInfo(`Token: ${usage.input_tokens} vào, ${usage.output_tokens} ra`);
-      }
+      logModel(answer);
       // In nguyên văn, để thấy responder viết citation thế nào trước khi normalizeCitations sửa.
       // VD "【1†L9-L13】" sẽ được sửa thành "[1]".
       logBlock("Câu trả lời LLM viết", answer.text);
     },
   },
+  research_plan: {
+    title: "LLM tách chủ đề thành các câu hỏi con",
+    print: ({ raw, questions }) => {
+      logModel(raw);
+      for (const { id, question, alternativeQuery } of questions) {
+        logInfo(`${id}. ${question}`);
+        logInfo(`   Câu tìm dự phòng: ${alternativeQuery}`);
+      }
+    },
+  },
   research_search: {
     title: "tìm nguồn trong kho tài liệu và trên web",
-    print: ({ sources, webFailed }) => {
-      if (webFailed) logInfo("Tìm web bị lỗi → chỉ dùng kho tài liệu");
-      if (sources.length === 0) logInfo("Không có nguồn nào → không viết");
-      for (const { number, kind, name, url, text } of sources) {
+    print: ({ sources, searchRound, webFailed }, { missing }) => {
+      logInfo(`Lần tìm ${searchRound}, cho câu hỏi con: ${missing.join(", ")}`);
+      if (webFailed) logInfo("Có lần tìm web bị lỗi");
+      const found = sources.filter(({ round }) => round === searchRound);
+      if (found.length === 0) logInfo("Không có nguồn mới");
+      for (const { number, kind, name, url, text } of found) {
         logInfo(
           `[${number}] ${kind === "web" ? url : name} (${text.length} ký tự)`,
         );
       }
     },
   },
+  research_extract: {
+    title: "LLM lấy các ý từ nguồn, code kiểm tra quote",
+    print: ({ raw, claims, dropped, missing }, systemPrompt) => {
+      logPrompt("System prompt gửi LLM", systemPrompt);
+      logModel(raw);
+      for (const { questionId, sourceNumber, text, quote } of claims) {
+        logInfo(`Câu ${questionId}, nguồn [${sourceNumber}]: ${text}`);
+        logInfo(`   quote: ${quote}`);
+      }
+      for (const { questionId, sourceNumber, quote } of dropped) {
+        logInfo(
+          `BỎ, câu ${questionId}, nguồn [${sourceNumber}] bị sai hoặc thừa: ${quote}`,
+        );
+      }
+      logInfo(
+        missing.length === 0
+          ? "Câu hỏi con nào cũng đủ ý"
+          : `Còn thiếu ý ở câu hỏi con: ${missing.join(", ")}`,
+      );
+    },
+  },
   research_write: {
     title: "LLM viết báo cáo",
     print: (answer, writerPrompt) => {
       logPrompt("System prompt gửi writer", writerPrompt);
-      logInfo(`Model trả lời: ${answer.response_metadata.model_name}`);
-      const usage = answer.usage_metadata;
-      if (usage) {
-        logInfo(`Token: ${usage.input_tokens} vào, ${usage.output_tokens} ra`);
-      }
+      logModel(answer);
       logBlock("Báo cáo LLM viết", answer.text);
     },
   },

@@ -265,6 +265,7 @@ const TECHNICAL = {
   searchQuery: "CronJob concurrencyPolicy Forbid",
   compareQueries: [],
   reportTopic: "",
+  writingRequest: "",
 };
 
 const CONVERSATIONAL = {
@@ -272,6 +273,7 @@ const CONVERSATIONAL = {
   searchQuery: "",
   compareQueries: [],
   reportTopic: "",
+  writingRequest: "",
 };
 
 test("guardrail chặn: không gọi planner, vẫn lưu kèm intent", async () => {

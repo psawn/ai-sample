@@ -72,13 +72,14 @@ function stop() {
 
 /** Viết báo cáo và ghi thành 1 trace trên LangSmith. Tìm được trace theo job_id. */
 function writeReport(job, signal) {
-  // Bọc thêm 1 hàm để input trên trace chỉ có topic, không có signal.
-  const run = (topic) => runResearch(topic, signal);
+  // Bọc thêm 1 hàm để input trên trace không có signal.
+  const run = (topic, writingRequest) =>
+    runResearch(topic, writingRequest, signal);
   return traceable(run, {
     name: "research_report",
     run_type: "chain",
     metadata: { job_id: job.id, attempt: job.attempts },
-  })(job.topic);
+  })(job.topic, job.writing_request);
 }
 
 async function keepLease(job, controller) {

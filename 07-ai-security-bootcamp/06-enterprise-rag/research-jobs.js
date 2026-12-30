@@ -15,6 +15,10 @@ const LEASE_SECONDS = 120;
 const RETRY_BASE_SECONDS = 30;
 const MAX_LISTED_JOBS = 20;
 const MAX_TOPIC_CHARS = 500;
+const MAX_WRITING_REQUEST_CHARS = 1000;
+// Dùng khi LLM để trống yêu cầu về cách viết. Để trống thì báo cáo về "k8s" ra tiếng Anh.
+const DEFAULT_WRITING_REQUEST =
+  "Write in the language of the topic. If the topic has only technical names, write in Vietnamese.";
 
 const REPORT_LIMIT_ERROR = `Bạn chỉ được viết ${MAX_REPORTS_PER_DAY} báo cáo trong 24 giờ.`;
 
@@ -34,8 +38,12 @@ async function setupResearchJobs() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       finished_at TIMESTAMPTZ
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_active_topic
-      ON research_jobs (user_id, topic) WHERE status IN ('queued', 'running');
+    ALTER TABLE research_jobs
+      ADD COLUMN IF NOT EXISTS writing_request TEXT NOT NULL DEFAULT '';
+    DROP INDEX IF EXISTS research_jobs_active_topic;
+    CREATE UNIQUE INDEX IF NOT EXISTS research_jobs_active_request
+      ON research_jobs (user_id, topic, writing_request)
+      WHERE status IN ('queued', 'running');
     CREATE INDEX IF NOT EXISTS research_jobs_waiting
       ON research_jobs (run_after) WHERE status IN ('queued', 'running');
     CREATE INDEX IF NOT EXISTS research_jobs_of_user
@@ -71,22 +79,37 @@ function parseTopic(text) {
 }
 
 /**
- * Xem user có được tạo job mới cho chủ đề này không.
+ * Che key và token trong yêu cầu về cách viết, bỏ khoảng trắng thừa, giữ tối đa 1000 ký tự.
+ * parseTopic chỉ kiểm tra chủ đề, nên key nằm ở phần cách viết phải được che ở đây.
+ * LLM để trống thì trả DEFAULT_WRITING_REQUEST.
+ */
+function cleanWritingRequest(text) {
+  const request = maskSecrets(text.normalize("NFC"))
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_WRITING_REQUEST_CHARS);
+  return cleanText(request) || DEFAULT_WRITING_REQUEST;
+}
+
+/**
+ * Xem user có được tạo job mới cho yêu cầu này không.
  *
- * - Đang có job cùng chủ đề chưa xong: `{ jobId }` của job đó.
+ * - Đang có job chưa xong, cùng chủ đề và cùng cách viết: `{ jobId }` của job đó.
+ *   Nếu chỉ so chủ đề, user xin bản tiếng Việt có thể nhận lại bản tiếng Anh đang viết.
  * - Đã đủ 5 báo cáo trong 24 giờ: `{ isOverLimit: true }`.
  * - Được tạo: `{}`.
  */
-async function checkNewJob(userId, topic, db = pool) {
+async function checkNewJob(userId, topic, writingRequest, db = pool) {
   // Hỏi cả 2 việc trong 1 câu lệnh. Tách làm 2 thì request khác có thể tạo job này ở giữa 2 câu lệnh,
   // và user nhận lỗi "đủ 5 báo cáo" thay vì job vừa được tạo.
   const { rows } = await db.query(
     `SELECT
        (SELECT id FROM research_jobs
-        WHERE user_id = $1 AND topic = $2 AND status IN ('queued', 'running')) AS active_id,
+        WHERE user_id = $1 AND topic = $2 AND writing_request = $3
+          AND status IN ('queued', 'running')) AS active_id,
        (SELECT count(*)::int FROM research_jobs
         WHERE user_id = $1 AND created_at > now() - interval '24 hours') AS total`,
-    [userId, topic],
+    [userId, topic, writingRequest],
   );
   const { active_id, total } = rows[0];
   if (active_id) return { jobId: active_id };
@@ -94,7 +117,7 @@ async function checkNewJob(userId, topic, db = pool) {
 }
 
 /** Kiểm tra lại rồi mới tạo job. Trả cùng dạng với checkNewJob, thêm `isNew: true` khi vừa tạo job. */
-async function createJob(userId, topic) {
+async function createJob(userId, topic, writingRequest) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -102,11 +125,12 @@ async function createJob(userId, topic) {
     await client.query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", [
       userId,
     ]);
-    let result = await checkNewJob(userId, topic, client);
+    let result = await checkNewJob(userId, topic, writingRequest, client);
     if (!result.jobId && !result.isOverLimit) {
       const { rows } = await client.query(
-        "INSERT INTO research_jobs (user_id, topic) VALUES ($1, $2) RETURNING id",
-        [userId, topic],
+        `INSERT INTO research_jobs (user_id, topic, writing_request)
+         VALUES ($1, $2, $3) RETURNING id`,
+        [userId, topic, writingRequest],
       );
       result = { jobId: rows[0].id, isNew: true };
     }
@@ -169,7 +193,7 @@ async function claimJob() {
        LIMIT 1
        FOR UPDATE SKIP LOCKED
      )
-     RETURNING id, topic, attempts, claim_token`,
+     RETURNING id, topic, writing_request, attempts, claim_token`,
     [LEASE_SECONDS, MAX_ATTEMPTS],
   );
   return rows[0] ?? null;
@@ -257,6 +281,7 @@ module.exports = {
   REPORT_LIMIT_ERROR,
   checkNewJob,
   claimJob,
+  cleanWritingRequest,
   createJob,
   failJob,
   finishJob,

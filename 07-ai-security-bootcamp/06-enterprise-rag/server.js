@@ -72,6 +72,7 @@ const {
   ragAgent,
   saveTurn,
   setupCheckpointer,
+  splitReportRequest,
 } = require("./graph");
 const { checkMessage } = require("./guard");
 const {
@@ -100,6 +101,8 @@ const MAX_UPLOAD_MB = 30;
 // nên vài service cùng chậm thì user phải chờ nhiều phút.
 const REQUEST_TIMEOUT_MS = Number(process.env.RAG_TIMEOUT_MS) || 120_000;
 const ERROR_REPLY = "Lỗi khi xử lý câu hỏi. Thử lại sau.";
+const NO_REPORT_TOPIC_ERROR =
+  'Chưa rõ chủ đề báo cáo. Bạn ghi thêm chủ đề, VD "Redis persistence, viết ngắn gọn".';
 const THREAD_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
 const LoginSchema = z.object({
@@ -521,9 +524,9 @@ app.post(
   express.json({ limit: "10kb" }),
   async (req, res) => {
     const parsed = ResearchSchema.safeParse(req.body);
-    const { topic, error } = parseTopic(parsed.data?.topic ?? "");
-    if (error) {
-      res.status(400).json({ error });
+    const typed = parseTopic(parsed.data?.topic ?? "");
+    if (typed.error) {
+      res.status(400).json({ error: typed.error });
       return;
     }
     const { userId } = req;
@@ -539,18 +542,35 @@ app.post(
       return;
     }
 
-    // Kiểm tra trước guardrail, để không gọi LLM khi chắc chắn không tạo job mới.
-    const early = await checkNewJob(userId, topic);
+    // Tách cả ở đây, vì user có thể gõ "k8s, viết vui vẻ, dưới 500 từ" rồi bấm nút.
+    // Không tách thì cả câu được đem đi tìm tài liệu, và dễ tìm ra kết quả lạc đề.
+    const { reportTopic, writingRequest } = await splitReportRequest(
+      typed.topic,
+      signal,
+    );
+    if (!reportTopic) {
+      res.status(400).json({ error: NO_REPORT_TOPIC_ERROR });
+      return;
+    }
+    const { topic, error } = parseTopic(reportTopic);
+    if (error) {
+      res.status(400).json({ error });
+      return;
+    }
+
+    // Kiểm tra trước guardrail, để không gọi guardrail khi chắc chắn không tạo job mới.
+    const early = await checkNewJob(userId, topic, writingRequest);
     if (early.jobId || early.isOverLimit) {
       sendJob(res, early);
       return;
     }
-    const guard = await checkMessage(topic, [], signal);
+    // Kiểm tra cả câu user gõ, vì phần cách viết cũng được gửi cho writer.
+    const guard = await checkMessage(typed.topic, [], signal);
     if (!guard.passed) {
       res.status(422).json({ error: guard.reply });
       return;
     }
-    sendJob(res, await createJob(userId, topic));
+    sendJob(res, await createJob(userId, topic, writingRequest));
   },
 );
 

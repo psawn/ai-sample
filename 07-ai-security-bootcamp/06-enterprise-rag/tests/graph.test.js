@@ -79,6 +79,7 @@ const fakeBifrost = http.createServer(async (req, res) => {
       searchQuery: question,
       compareQueries: compareQueries[question] ?? [],
       reportTopic: "",
+      writingRequest: "",
     });
   }
   res.setHeader("Content-Type", "application/json");
