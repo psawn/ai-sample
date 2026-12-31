@@ -21,6 +21,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { after, before, beforeEach, test } = require("node:test");
 
+const { emptyCheckpoint } = require("@langchain/langgraph-checkpoint");
 const { Client } = require("pg");
 
 const APP_DIR = path.join(__dirname, "..");
@@ -45,6 +46,12 @@ let nemoReply;
 // "ok": viết xong. "hang": nhận request nhưng không trả lời. "error": trả lỗi 400.
 let writerMode;
 let writerCalls;
+// Số lần gọi ở các bước trước writer. VD { plan: 1, search: 1, extract: 1 }.
+let calls;
+// true: Tavily giả trả lỗi 400.
+let isWebDown;
+// Output guardrail giả xếp báo cáo vào loại nào. "SAFE" là cho qua.
+let guardCategory;
 // Tin nhắn cuối cùng writer nhận được. VD "Topic: k8s\nWriting request: Write in Vietnamese."
 let writerInput;
 let guardrailCalls;
@@ -86,6 +93,7 @@ let env;
 let admin;
 let pool;
 let jobs;
+let checkpoints;
 let server;
 const workers = new Set();
 const cookies = {};
@@ -155,9 +163,12 @@ before(
               ],
               missing: [],
             },
-            output_check: { reason: "test", category: "SAFE" },
+            output_check: { reason: "test", category: guardCategory },
           };
-          const reply = jsonReplies[response_format?.json_schema.name];
+          const name = response_format?.json_schema.name;
+          if (name === "research_plan") calls.plan++;
+          if (name === "research_extract") calls.extract++;
+          const reply = jsonReplies[name];
           if (reply) {
             sendCompletion(res, model, JSON.stringify(reply));
             return;
@@ -171,9 +182,11 @@ before(
           }
         },
       ),
-      tavily: await startServer((_, res) =>
-        res.end(JSON.stringify({ results: [PAGE] })),
-      ),
+      tavily: await startServer((_, res) => {
+        calls.search++;
+        if (isWebDown) res.statusCode = 400;
+        res.end(JSON.stringify({ results: [PAGE] }));
+      }),
     };
 
     const { POSTGRES_URL } = require("../config");
@@ -202,6 +215,7 @@ before(
     delete require.cache[require.resolve("../config")];
     ({ pool } = require("../clients"));
     jobs = require("../research-jobs");
+    checkpoints = require("../research-checkpoint");
 
     for (const username of ["an", "binh"]) {
       const response = await fetch(`${SERVER_URL}/login`, {
@@ -219,6 +233,10 @@ beforeEach(async () => {
   for (const worker of workers) await kill(worker);
   workers.clear();
   await pool.query("DELETE FROM research_jobs");
+  await checkpoints.cleanCheckpoints();
+  calls = { plan: 0, search: 0, extract: 0 };
+  isWebDown = false;
+  guardCategory = "SAFE";
   nemoReply = PASSED;
   reportTopic = TOPIC;
   writingRequest = ENGLISH;
@@ -292,6 +310,28 @@ async function countReports(jobId) {
     [jobId],
   );
   return rowCount;
+}
+
+/** Đếm số dòng của 1 job ở cả 3 bảng checkpoint. */
+async function countCheckpoints(jobId) {
+  const { rows } = await pool.query(
+    `SELECT
+       (SELECT count(*) FROM research.checkpoints WHERE thread_id = $1)
+       + (SELECT count(*) FROM research.checkpoint_blobs WHERE thread_id = $1)
+       + (SELECT count(*) FROM research.checkpoint_writes WHERE thread_id = $1) AS total`,
+    [jobId],
+  );
+  return Number(rows[0].total);
+}
+
+/** Ghi 1 checkpoint rỗng, giống như PostgresSaver làm sau mỗi node. */
+function putCheckpoint({ checkpointer, threadId }) {
+  return checkpointer.put(
+    { configurable: { thread_id: threadId, checkpoint_ns: "" } },
+    { ...emptyCheckpoint(), channel_values: { report: "nháp" } },
+    { source: "loop", step: 1, parents: {} },
+    { report: 1 },
+  );
 }
 
 /** Giả như worker đã chết từ lâu, để không phải chờ hết 2 phút. */
@@ -630,7 +670,7 @@ test("writer lỗi: job quay lại hàng đợi, user không thấy chi tiết l
   assert.ok(!JSON.stringify(await read(job_id)).includes("loi-noi-bo"));
 });
 
-test("worker chết lúc đang viết: worker khác viết lại, chỉ có 1 báo cáo. Trong lúc đó vẫn chat được", async () => {
+test("worker chết lúc đang viết: worker khác chỉ gọi lại writer, chỉ có 1 báo cáo. Trong lúc đó vẫn chat được", async () => {
   writerMode = "hang";
   const { job_id } = await send(TOPIC);
   const first = await startWorker();
@@ -648,12 +688,140 @@ test("worker chết lúc đang viết: worker khác viết lại, chỉ có 1 b�
 
   await kill(first);
   assert.equal((await read(job_id)).status, "running");
+  assert.notEqual(await countCheckpoints(job_id), 0);
   await expireLease(job_id);
   writerMode = "ok";
   await startWorker();
   await waitFor(async () => (await read(job_id)).status === "done");
   assert.equal((await rowOf(job_id)).attempts, 2);
   assert.equal(await countReports(job_id), 1);
+  assert.equal((await read(job_id)).report, REPORT);
+  assert.equal(writerCalls, 2);
+  assert.deepEqual(calls, { plan: 1, search: 1, extract: 1 });
+  await waitFor(async () => (await countCheckpoints(job_id)) === 0);
+});
+
+test("worker chết khi viết xong mà chưa kịp lưu: worker khác lưu luôn, không gọi lại LLM", async (t) => {
+  const { job_id } = await send(TOPIC);
+  await pool.query("ALTER TABLE research_reports RENAME TO reports_hidden");
+  const showReports = () =>
+    pool.query(
+      "ALTER TABLE IF EXISTS reports_hidden RENAME TO research_reports",
+    );
+  t.after(showReports);
+  const first = await startWorker();
+  let log = "";
+  first.stderr.on("data", (data) => (log += data));
+  await waitFor(() => log.includes("Không lưu được báo cáo"));
+  await kill(first);
+  await showReports();
+
+  await expireLease(job_id);
+  await startWorker();
+  await waitFor(async () => (await read(job_id)).status === "done");
+  const job = await read(job_id);
+  assert.deepEqual([job.report, job.outcome], [REPORT, "unverified"]);
+  assert.equal(job.sources[0].url, PAGE.url);
+  assert.equal(writerCalls, 1);
+  assert.deepEqual(calls, { plan: 1, search: 1, extract: 1 });
+});
+
+test("tìm web lỗi và chưa có thông tin gì: lần sau tìm lại, không tách chủ đề lại", async () => {
+  isWebDown = true;
+  const { job_id } = await send(TOPIC);
+  await startWorker();
+  const failed = await waitFor(async () => {
+    const row = await rowOf(job_id);
+    return row.status === "queued" && row.error && row;
+  });
+  assert.match(failed.error, /Tìm web bị lỗi/);
+  // Mỗi lần chạy tìm tối đa 2 lần.
+  assert.deepEqual(calls, { plan: 1, search: 2, extract: 0 });
+
+  isWebDown = false;
+  await skipRetryWait(job_id);
+  await waitFor(async () => (await read(job_id)).status === "done");
+  assert.equal((await read(job_id)).report, REPORT);
+  assert.deepEqual(calls, { plan: 1, search: 3, extract: 1 });
+});
+
+test("báo cáo bị output guardrail chặn: bản nháp không còn trong Postgres", async () => {
+  guardCategory = "HARMFUL";
+  const { job_id } = await send(TOPIC);
+  await startWorker();
+  await waitFor(async () => (await read(job_id)).status === "done");
+  const job = await read(job_id);
+  assert.equal(job.outcome, "blocked");
+  assert.notEqual(job.report, REPORT);
+  await waitFor(async () => (await countCheckpoints(job_id)) === 0);
+});
+
+test("worker A mất job: A không ghi được checkpoint. A đang ghi thì B chưa nhận được job", async () => {
+  const { job_id } = await send(TOPIC);
+  const a = checkpoints.createJobCheckpoint(await jobs.claimJob());
+  const saved = await putCheckpoint(a);
+  await expireLease(job_id);
+
+  // A đang ghi dở, tức là transaction chưa kết thúc.
+  const client = await a.checkpointer.pool.connect();
+  await client.query("BEGIN");
+  assert.equal(await jobs.claimJob(), null);
+  await client.query("ROLLBACK");
+  client.release();
+
+  const b = checkpoints.createJobCheckpoint(await jobs.claimJob());
+  const total = await countCheckpoints(job_id);
+  await assert.rejects(putCheckpoint(a), /không còn giữ job/);
+  await assert.rejects(
+    a.checkpointer.putWrites(saved, [["report", "của A"]], crypto.randomUUID()),
+    /không còn giữ job/,
+  );
+  assert.equal(await countCheckpoints(job_id), total);
+  await putCheckpoint(b);
+  assert.ok((await countCheckpoints(job_id)) > total);
+});
+
+test("ROLLBACK lỗi thì đóng hẳn kết nối, không trả lại pool", async (t) => {
+  const released = [];
+  t.mock.method(pool, "connect", async () => ({
+    on() {},
+    off() {},
+    release: (isBroken) => released.push(isBroken),
+    query: async (text) => {
+      if (text === "BEGIN") return {};
+      throw new Error("Query read timeout");
+    },
+  }));
+  const job = { id: crypto.randomUUID(), claim_token: crypto.randomUUID() };
+  await assert.rejects(putCheckpoint(checkpoints.createJobCheckpoint(job)));
+  assert.deepEqual(released, [true]);
+});
+
+test("dọn checkpoint: giữ job đang chờ và đang chạy, xóa job đã xong, đã hỏng, đã bị xóa", async () => {
+  const ids = {};
+  for (const status of ["queued", "running", "done", "failed", "deleted"]) {
+    const { jobId } = await jobs.createJob("an", `topic ${status}`, ENGLISH);
+    await putCheckpoint(checkpoints.createJobCheckpoint(await jobs.claimJob()));
+    ids[status] = jobId;
+    if (status === "deleted") {
+      await pool.query("DELETE FROM research_jobs WHERE id = $1", [jobId]);
+    } else {
+      await pool.query("UPDATE research_jobs SET status = $2 WHERE id = $1", [
+        jobId,
+        status,
+      ]);
+      // Không cho claimJob ở vòng sau nhận lại job này.
+      await pool.query(
+        "UPDATE research_jobs SET run_after = now() + interval '1 hour' WHERE id = $1",
+        [jobId],
+      );
+    }
+  }
+  await checkpoints.cleanCheckpoints();
+  for (const [status, id] of Object.entries(ids)) {
+    const isKept = status === "queued" || status === "running";
+    assert.equal((await countCheckpoints(id)) > 0, isKept, status);
+  }
 });
 
 test("Postgres lỗi lúc lưu: worker lưu lại, không gọi writer viết lại", async (t) => {
@@ -689,5 +857,10 @@ test("Ctrl+C lúc đang viết: worker trả job về hàng đợi rồi tự t�
   assert.equal(await exited, 0);
   const row = await rowOf(job_id);
   assert.deepEqual([row.status, row.attempts], ["queued", 0]);
-  assert.notEqual(await jobs.claimJob(), null);
+
+  writerMode = "ok";
+  await startWorker();
+  await waitFor(async () => (await read(job_id)).status === "done");
+  assert.equal(writerCalls, 2);
+  assert.deepEqual(calls, { plan: 1, search: 1, extract: 1 });
 });

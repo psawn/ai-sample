@@ -215,8 +215,8 @@ Job `done` chưa chắc đã có báo cáo. Field `outcome` cho biết user nh�
 | Tìm lại rồi mà 1 câu hỏi con vẫn không có claim nào | Báo cáo ghi rõ là không tìm được phần đó |
 | User đóng trang | Worker vẫn viết. Mở lại trang thì báo cáo còn ở mục "Báo cáo" |
 | Viết bị lỗi, hoặc quá 3 phút | Chờ 30 giây rồi thử lại, lần sau chờ 60 giây. Lần thứ 3 vẫn lỗi thì job thành `failed` |
-| Tắt worker bằng Ctrl+C lúc đang viết | Worker trả job về hàng đợi. Bật lại worker thì job được viết lại từ đầu |
-| Worker chết đột ngột | Sau tối đa 2 phút, worker khác được nhận lại job đó. Đã thử đủ 3 lần thì job thành `failed` |
+| Tắt worker bằng Ctrl+C lúc đang viết | Worker trả job về hàng đợi. Bật lại worker thì job được viết tiếp từ bước đang dở |
+| Worker chết đột ngột | Sau tối đa 2 phút, worker khác được nhận lại job đó, và viết tiếp từ bước đang dở. Đã thử đủ 3 lần thì job thành `failed` |
 | Gửi lại chủ đề đang viết dở, cùng cách viết | Không tạo job mới, mở lại job đang có |
 | Gửi lại chủ đề đang viết dở, khác cách viết, VD đổi sang tiếng Anh | Tạo job mới |
 
@@ -269,9 +269,10 @@ Job `done` chưa chắc đã có báo cáo. Field `outcome` cho biết user nh�
 - Viết 1 báo cáo thường mất khoảng 10 tới 30 giây, nhưng LLM bận thì có thể lên tới vài phút.
 - Nếu viết trong server thì khởi động lại server là mất báo cáo đang viết. Job nằm trong Postgres nên không mất.
 
-**Worker chết khi đang viết dở, worker khác viết lại thì có bị lẫn 2 bản không?**
-- Không. Báo cáo chỉ được lưu vào Postgres sau khi viết xong, nên bản viết dở mất theo worker đã chết.
-- Worker khác viết lại từ đầu, nên tốn thêm lần gọi LLM.
+**Worker chết khi đang viết dở thì có phải viết lại từ đầu không?**
+- Không. Sau mỗi bước, state của graph được lưu vào Postgres. Bản lưu này gọi là checkpoint. Worker khác đọc checkpoint rồi chạy tiếp từ bước đang dở.
+- VD worker chết lúc đang chờ LLM viết báo cáo: worker sau chỉ gọi lại LLM viết, không tách chủ đề và tìm nguồn lại.
+- Báo cáo viết dở không hiện cho user, vì trang chat chỉ đọc báo cáo đã xong. Job xong hoặc hỏng thì checkpoint bị xóa.
 
 **Vì sao 1 job bị 2 worker viết mà vẫn chỉ có 1 báo cáo?**
 - Mỗi lần có worker nhận, job được đổi sang 1 mã mới (`claim_token`). Worker phải có đúng mã mới nhất thì mới lưu được báo cáo.
@@ -293,6 +294,7 @@ Muốn đọc code thì bắt đầu với `server.js`. Muốn hiểu riêng 1 l
 | | `output-guard.js` | Output guardrail (bước 7) |
 | 3. Báo cáo | `research-jobs.js` | Tạo, nhận, lưu job trong Postgres |
 | | `research-worker.js` | Lấy từng job ra viết |
+| | `research-checkpoint.js` | Lưu state sau mỗi bước vào Postgres, để viết tiếp báo cáo đang dở |
 | | `research-graph.js` | Các bước viết báo cáo: plan, search, extract, write, output guardrail |
 | Dùng chung | `auth.js`, `rate-limit.js` | Đăng nhập, giới hạn số câu hỏi của mỗi user |
 | | `config.js`, `clients.js` | Đọc `.env`, kết nối Qdrant, Ollama, Bifrost, Postgres |

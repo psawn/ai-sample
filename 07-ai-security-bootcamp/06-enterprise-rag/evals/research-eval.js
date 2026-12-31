@@ -330,6 +330,13 @@ function indent(text, spaces) {
 const isFallback = ({ llmCalls }) =>
   llmCalls.some(({ model }) => !model.includes("gpt-oss"));
 
+/**
+ * Đếm số lần gọi LLM do Cloudflare trả lời. Cùng là gpt-oss, nhưng Groq và Cloudflare có thể cho kết quả khác nhau.
+ * Vì vậy khi so 2 bản graph, phải xem điểm chênh có phải do khác nhà cung cấp không.
+ */
+const countCloudflare = ({ llmCalls }) =>
+  llmCalls.filter(({ model }) => model.startsWith("@cf/")).length;
+
 function printResult(result) {
   const { questions, missing, sources, claims, coverage, citation } = result;
   console.log(`\n===== Chủ đề ${result.id}: ${result.topic}`);
@@ -384,6 +391,9 @@ function printSummary(results, resultsPath) {
     const notes = [
       ...(result.outcome === "unverified" ? [] : [result.outcome]),
       ...(isFallback(result) ? ["fallback"] : []),
+      ...(countCloudflare(result) > 0
+        ? [`Cloudflare trả lời ${countCloudflare(result)} lần`]
+        : []),
     ];
     console.log(
       `  ${String(result.id).padEnd(8)}` +

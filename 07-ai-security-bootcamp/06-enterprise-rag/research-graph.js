@@ -237,6 +237,28 @@ const searchWeb = traceable(
   { name: "web_search", run_type: "retriever" },
 );
 
+const HTML_ENTITIES = {
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  nbsp: " ",
+  amp: "&",
+};
+
+/**
+ * Đổi ký tự HTML trong text của Tavily về ký tự thường. VD "kubectl logs &lt;pod&gt;" → "kubectl logs <pod>".
+ *
+ * Extractor thường chép quote bằng ký tự thường.
+ * Nếu text còn "&lt;" thì code không tìm thấy quote trong source, và bỏ mất claim đúng.
+ */
+function decodeHtml(text) {
+  return text.replace(
+    /&(lt|gt|quot|#39|nbsp|amp);/g,
+    (_, name) => HTML_ENTITIES[name],
+  );
+}
+
 /**
  * Tìm source cho 1 câu, ở kho tài liệu và trên web cùng lúc.
  * - Web lỗi: chỉ trả source của kho tài liệu.
@@ -271,7 +293,9 @@ async function findSources(query, webSearch, signal) {
       name: title || url,
       url,
       // Có trang Tavily không lấy được text, và content là null.
-      text: (content ?? "").trim().slice(0, MAX_WEB_CHARS),
+      text: decodeHtml(content ?? "")
+        .trim()
+        .slice(0, MAX_WEB_CHARS),
       fetchedAt,
     }));
 
@@ -671,7 +695,7 @@ function routeAfterSearch(state) {
   return hasNewSource ? "extract" : routeAfterExtract(state);
 }
 
-const researchGraph = new StateGraph(ResearchState)
+const graphBuilder = new StateGraph(ResearchState)
   .addNode("plan", planNode)
   .addNode("search", withLog("research_search", searchNode))
   .addNode("extract", extractNode)
@@ -693,8 +717,46 @@ const researchGraph = new StateGraph(ResearchState)
   ])
   .addEdge("write", "output_guardrail")
   .addEdge("not_enough_info", END)
-  .addEdge("output_guardrail", END)
-  .compile();
+  .addEdge("output_guardrail", END);
+
+// Không lưu checkpoint. Dùng cho eval và khi chạy trực tiếp file này.
+const researchGraph = graphBuilder.compile();
+
+/**
+ * Chạy graph có lưu checkpoint sau mỗi node (research-checkpoint.js):
+ * - Chưa có checkpoint: chạy từ đầu.
+ * - Có checkpoint: chạy tiếp từ node đang dở. Graph đã chạy xong thì trả luôn kết quả đã lưu.
+ */
+async function runWithCheckpoint(input, signal, { checkpointer, threadId }) {
+  const graph = graphBuilder.compile({ checkpointer });
+  const options = {
+    configurable: { thread_id: threadId },
+    // Ghi xong checkpoint rồi mới chạy node tiếp theo.
+    durability: "sync",
+    signal,
+  };
+  const { createdAt, values } = await graph.getState(options);
+  // Chưa có checkpoint nào thì createdAt là undefined.
+  if (!createdAt) return graph.invoke(input, options);
+
+  // Lần trước tìm web bị lỗi và chưa có claim nào. Bước tìm đã được lưu là xong, nên chạy tiếp thì gặp lại lỗi cũ.
+  // Vì vậy quay về lúc vừa chạy xong plan để tìm lại. Các question vẫn được giữ.
+  if (values.webFailed && values.claims.length === 0) {
+    await graph.updateState(
+      options,
+      {
+        missing: values.questions.map(({ id }) => id),
+        searchRound: 0,
+        sources: [],
+        webFailed: false,
+      },
+      "plan",
+    );
+  }
+  // null: không có input mới, chạy tiếp từ checkpoint.
+  // Không lấy thẳng values.report làm kết quả, vì báo cáo đó có thể chưa qua output guardrail.
+  return graph.invoke(null, options);
+}
 
 /**
  * Viết báo cáo cho 1 chủ đề.
@@ -702,14 +764,17 @@ const researchGraph = new StateGraph(ResearchState)
  * @param {string} topic Chủ đề, dùng để tìm thông tin.
  * @param {string} writingRequest Yêu cầu về cách viết. Để "" thì writer viết theo ngôn ngữ của chủ đề và bố cục mặc định.
  * @param {AbortSignal} [signal] Báo hết thời gian. Khi đó graph dừng và ném lỗi.
+ * @param {{checkpointer: object, threadId: string}} [checkpoint] Có thì chạy tiếp được từ node đang dở.
  * @returns {Promise<{report: string, outcome: string, sources: object[]}>}
  * sources: chỉ gồm các source có citation trong báo cáo. Key và token theo mẫu quen thuộc trong text đã được che.
  */
-async function runResearch(topic, writingRequest, signal) {
-  const { report, outcome, sources } = await researchGraph.invoke(
-    { topic, writingRequest },
-    { signal },
-  );
+async function runResearch(topic, writingRequest, signal, checkpoint) {
+  const input = { topic, writingRequest };
+  const { report, outcome, sources } = checkpoint
+    ? await runWithCheckpoint(input, signal, checkpoint)
+    : await researchGraph.invoke(input, { signal });
+  // Node cuối nào cũng ghi outcome. Không có outcome thì báo cáo chưa qua output guardrail, nên không được trả ra.
+  if (!outcome) throw new Error("Graph dừng trước khi chạy xong.");
   // Báo cáo bị thay bằng câu soạn sẵn thì không có citation, nên sources là [].
   const { cited } = normalizeCitations(report, sources.length);
   return {

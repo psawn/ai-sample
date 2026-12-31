@@ -47,21 +47,20 @@ Cái khó là kho có 6 file đúng chủ đề (chủ yếu về Kubernetes và
 3. Tìm lại bằng từ khác cho những câu chưa trả lời được, hoặc mới trả lời được một phần.
 4. Viết báo cáo từ những gì tìm được.
 
-**Việc tiếp theo.** Code đã xong ngày 29/12/2026. Còn chấm điểm bản mới:
+**Kết quả.** Code xong ngày 29/12/2026, đã chấm 2 lần (30/12 và 31/12/2026). Bản mới **chưa tốt hơn** bản đầu tiên: báo cáo có 73% số ý bắt buộc, bản đầu tiên có 76%.
 
-1. Chạy lệnh này ở thư mục gốc của repo: `node 07-ai-security-bootcamp/06-enterprise-rag/evals/research-eval.js`. Bắt đầu từ ngày 30/12/2026, vì mỗi ngày chỉ đủ lượt miễn phí cho 1 lần chạy, và ngày 29/12 đã dùng để chấm bản 14a.
-2. Hôm sau chạy lại lần nữa, giữ nguyên code và tài liệu. Mỗi lần LLM viết một khác, nên điểm của 1 lần chạy chưa đáng tin.
-3. So với điểm của bản đầu tiên, theo [cách đọc điểm](#14b-plan-extract-và-tìm-lại) ở bước 14b.
-4. Ghi điểm vào mục 6, rồi quyết định sửa tiếp hay sang bước 14c.
+Nguyên nhân chính nằm ở bước LLM đọc nguồn để lấy ý ra (`extract`). Lần 31/12 thiếu 10 ý, trong đó 6 ý có sẵn trong nguồn mà LLM bỏ sót. Số liệu nằm ở [Điểm báo cáo của 14b](#điểm-báo-cáo-của-14b).
+
+**Việc tiếp theo.** Đã thử đổi prompt và chia nguồn cho LLM đọc làm 2 lần, nhưng chưa đủ căn cứ để dùng. Phải [đo lại trên Groq](#thử-sửa-extract-31122026) rồi mới chọn cách sửa. Sửa xong thì chấm lại 2 lần, rồi sang bước 14c. Lệnh chấm, chạy ở thư mục gốc của repo: `node 07-ai-security-bootcamp/06-enterprise-rag/evals/research-eval.js`. Mỗi ngày chỉ đủ lượt miễn phí cho 1 lần chạy.
 
 ## 3. Sắp làm
 
 Làm lần lượt từ trên xuống. Tên bước trong ngoặc dùng để tra chi tiết ở mục 4.
 
 1. **Kiểm tra báo cáo trước khi đưa cho user.** LLM có thể viết sai so với nguồn. VD nguồn ghi "mặc định là 6", báo cáo ghi "tối đa là 6". App sẽ so từng câu với nguồn và sửa câu sai. ([Bước 14c](#14c-verify-và-sửa-bài))
-2. **Viết tiếp báo cáo đang dở.** Hiện nay, nếu chương trình viết báo cáo bị tắt giữa chừng thì phải viết lại từ đầu, và gọi lại LLM cho cả những bước đã xong. ([Bước 15](#còn-phải-làm-sau-14c))
+2. **Làm nốt hàng đợi báo cáo.** Giới hạn số lần gọi LLM của mỗi báo cáo, và cho user thấy báo cáo đang tới bước nào. ([Bước 15](#còn-phải-làm-sau-14c))
 3. **Hỏi lại chủ đề cũ thì đưa luôn báo cáo cũ**, nếu tài liệu chưa đổi và báo cáo còn mới. ([Bước 16](#bước-16--dùng-lại-báo-cáo-cũ))
-4. **Các việc để sau:** thử tấn công app để tìm lỗ hổng, thêm nút "Trả lời lại", và vài việc nhỏ. ([Việc để sau](#việc-để-sau))
+4. **Các việc để sau:** cho mỗi user có tài liệu riêng, thử tấn công app để tìm lỗ hổng, thêm nút "Trả lời lại", và vài việc nhỏ. ([Việc để sau](#việc-để-sau))
 5. **Làm chatbot thứ hai, `07-ai-assistant`.** Chatbot hiện tại chỉ hỏi đáp tài liệu và viết báo cáo. Chatbot thứ hai làm được nhiều việc hơn, VD "tìm cách sửa lỗi này rồi gửi email cho An". Chỉ bắt đầu khi app hiện tại đã xong. ([Bước 12](#bước-12--chatbot-đa-năng-07-ai-assistant))
 
 ---
@@ -233,28 +232,20 @@ Hàng đợi, worker, API, trang chat, và cách nhờ viết báo cáo ngay tro
 - **Mỗi lần nhận job có 1 mã mới (`claim_token`).** Worker cũ tỉnh lại thì mã đã cũ, nên không lưu đè được báo cáo.
 - **Mỗi lần nhận job, worker có tối đa 3 phút để viết.** Không có giới hạn này thì graph treo mà worker vẫn gia hạn, job cũng kẹt mãi.
 
+#### Viết tiếp báo cáo đang dở (xong 31/12/2026)
+
+Làm trước 14c, vì không phụ thuộc vào điểm eval và test được bằng LLM giả. Thêm bước `verify` ở 14c thì chạy lại `tests/research-graph.test.js` là biết bước mới có chạy tiếp được không. Code nằm ở `research-checkpoint.js` và `runWithCheckpoint` trong `research-graph.js`. Các quyết định cần nhớ:
+
+- **Schema riêng `research`, `thread_id` là id của job.** Dùng chung bảng với chat thì user gửi id của job làm `thread_id` cho `POST /query`, và graph chat đọc nhầm state của báo cáo.
+- **Có checkpoint thì luôn gọi `invoke(null)`.** Không được thấy `next` rỗng rồi lấy luôn kết quả. Worker chết ngay sau bước `write` thì `next` cũng rỗng, mà báo cáo chưa qua output guardrail.
+- **Tìm web lỗi và chưa có claim nào thì quay về bước tìm, giữ các câu hỏi con.** Chạy tiếp như bình thường thì gặp lại đúng lỗi đó, vì bước tìm đã được lưu là xong.
+- **Worker cũ không ghi được checkpoint.** Ngay sau `BEGIN` của `PostgresSaver`, app khóa dòng của job và kiểm tra `claim_token` trong cùng transaction. Cách này dựa vào việc thư viện tự gửi `BEGIN`, nên nâng phiên bản `@langchain/langgraph-checkpoint-postgres` thì phải chạy lại `tests/research-worker.test.js`.
+- **Dọn checkpoint ngay khi job xong hoặc hỏng**, không chờ 1 giờ như thiết kế ban đầu. Worker cũ không ghi thêm được nữa, nên không cần chờ. Worker dọn lại mỗi phút, phòng khi có worker chết trước lúc dọn.
+- **Giới hạn còn lại:** worker chết sau khi LLM trả lời mà chưa kịp ghi checkpoint thì LLM của bước đó vẫn bị gọi lại 1 lần.
+
 #### Còn phải làm (sau 14c)
 
-Làm sau 14c vì lúc đó graph đã đủ bước, làm 1 lần là xong.
-
-**1. Checkpoint: lưu lại sau mỗi bước của graph.**
-- Tác dụng: hiện nay worker chết thì worker khác phải viết lại từ đầu, và gọi lại LLM cho cả những bước đã xong. Có checkpoint thì worker khác chạy tiếp từ bước đang dở.
-- Dùng `PostgresSaver` với schema riêng: `new PostgresSaver(pool, undefined, { schema: "research" })`, `thread_id` là `job_id`. Nếu dùng chung bảng với chat thì user có thể gửi `job_id` làm `thread_id` cho `POST /query`, và graph chat đọc nhầm state của báo cáo.
-- Worker nhận lại job thì xem checkpoint. Có 3 trường hợp:
-  - Chưa có checkpoint: chạy từ chủ đề gốc.
-  - Có checkpoint, graph chưa chạy xong: gọi `graph.invoke(null, config)` để chạy tiếp. Bước đang dở thì chạy lại từ đầu bước đó.
-  - Có checkpoint, graph đã chạy xong mà worker cũ chết trước khi lưu báo cáo: lấy luôn kết quả từ checkpoint cuối.
-- Không cho worker cũ ghi checkpoint. Nếu không chặn thì có thể gặp lỗi sau:
-  1. Worker A đang viết thì bị treo, và quá hạn giữ job.
-  2. Worker B nhận job đó.
-  3. A chạy lại và ghi checkpoint. B có thể chạy tiếp từ dữ liệu của A.
-- Cách chặn: mỗi lần ghi checkpoint, worker khóa dòng của job, kiểm tra `claim_token`, rồi mới ghi. Cả 3 việc phải nằm trong cùng 1 transaction, nếu không thì B có thể nhận job ngay sau khi A kiểm tra xong.
-- `PostgresSaver` có 2 hàm ghi là `put()` và `putWrites()`, phải sửa cả hai. Chốt khi làm: cách sửa.
-- Checkpoint có thể chứa bản nháp chưa qua output guardrail. API không bao giờ đọc checkpoint, và checkpoint bị xóa khi job xong. Báo cáo bị chặn cũng phải xóa checkpoint như vậy.
-- Job `done` hoặc `failed` thì xóa checkpoint bằng `deleteThread(job_id)`. Chỉ xóa sau khi câu SQL kết thúc job chạy thành công, vì câu đó đã kiểm tra `claim_token`.
-- Worker cũ có thể ghi thêm checkpoint sau khi job đã xong, hoặc chết ngay trước khi xóa. Vì vậy worker định kỳ xóa checkpoint của các job đã `done` hoặc `failed` quá 1 giờ.
-
-**2. Giới hạn số lần gọi LLM của mỗi job.**
+**1. Giới hạn số lần gọi LLM của mỗi job.**
 - Tác dụng: job bị lỗi và được thử lại nhiều lần cũng không dùng hết lượt miễn phí trong ngày.
 - Thêm cột `llm_calls` vào bảng `research_jobs`. Worker cộng 1 trước mỗi lần gửi request tới Bifrost, kể cả lần thử lại của `withRetry` và lần gọi của output guardrail.
 - Bifrost tự thử lại bên trong thì không đếm, vì worker không thấy.
@@ -263,18 +254,14 @@ Làm sau 14c vì lúc đó graph đã đủ bước, làm 1 lần là xong.
 - Chốt khi làm: giới hạn là bao nhiêu. Lấy số lần gọi đo được ở 14c rồi cộng thêm cho các lần thử lại.
 - Có số đo thật rồi thì đếm thêm số lần gọi mỗi ngày của từng model.
 
-**3. `GET /research/:jobId` trả thêm tên bước đang chạy.**
+**2. `GET /research/:jobId` trả thêm tên bước đang chạy.**
 - Tác dụng: user biết báo cáo đang tới đâu, thay vì chỉ thấy "đang viết".
 - API chỉ đọc bảng job và bảng báo cáo, không đọc checkpoint.
 
-**4. Ghi `revision` (lần sửa thứ mấy) vào trace.**
+**3. Ghi `revision` (lần sửa thứ mấy) vào trace.**
 - Tác dụng: biết lỗi nằm ở bản viết đầu hay bản đã sửa. Trace của job hiện đã có `job_id` và `attempt`.
 
 **Test thêm:**
-- Worker chết sau `search` thì worker khác không chạy lại `search`.
-- Worker A quá hạn rồi chạy tiếp thì không ghi được checkpoint, và chỉ worker B lưu được báo cáo.
-- Báo cáo bị chặn, worker chạy bình thường: job xong là trong Postgres không còn nội dung báo cáo, kể cả ở các bảng checkpoint.
-- Worker chết trước khi xóa checkpoint: sau 1 giờ, checkpoint của job đó được dọn hết.
 - Vượt số lần gọi LLM thì `failed` ngay.
 
 ### Bước 16 — Dùng lại báo cáo cũ
@@ -309,6 +296,34 @@ Chốt khi làm: lần dùng lại báo cáo cũ có tính vào giới hạn 5 b
 ### Việc để sau
 
 Làm sau bước 16, theo thứ tự dưới đây.
+
+**Tài liệu riêng của từng user (thêm vào plan 31/12/2026).**
+- Vì sao cần: app đã cho upload tài liệu, nhưng mọi user dùng chung 1 kho.
+  - An upload hợp đồng riêng thì Bình hỏi cũng ra nội dung.
+  - Ai có tài khoản cũng upload được. 1 file sai, hoặc file có câu lệnh giả, ảnh hưởng tới câu trả lời của mọi user.
+  - Trang chat chưa có chỗ xem danh sách file và xóa file.
+- Chia làm 2 loại tài liệu:
+  - Kho chung: chỉ admin thêm được, mọi user hỏi được. App chưa có vai trò admin nên phải thêm.
+  - Tài liệu riêng: user nào thêm thì chỉ user đó hỏi được.
+- **Tìm tài liệu:** mỗi chunk trong Qdrant ghi thêm chủ sở hữu. `retrieve()` luôn lọc "kho chung hoặc của user đang hỏi", cho cả hỏi đáp lẫn báo cáo.
+  - Phải lọc ngay trong câu truy vấn Qdrant. Lấy 15 chunk rồi mới lọc thì có thể mất gần hết chunk dùng được.
+  - `userId` lấy từ session, hoặc từ dòng job khi worker viết báo cáo. Không lấy từ body của request. Thiếu `userId` thì báo lỗi, không tìm tiếp.
+- **Ingest:** ID của chunk và `manifest.json` đang tính theo tên file. An và Bình cùng upload `hop-dong.pdf` thì file sau bị từ chối, vì đã có file trùng tên. Phải tính theo cả chủ sở hữu.
+- **Trang chat:** thêm danh sách file của tôi, trạng thái (đang xử lý, hỏi được, lỗi), và nút xóa.
+- **Xóa file:** xóa file gốc, chunk trong Qdrant, và cache câu trả lời của user đó.
+- **Cache:** key đang gắn với phiên bản của cả kho. Giữ nguyên thì An upload 1 file là cache của mọi user mất tác dụng. Nên tính phiên bản từ kho chung và tài liệu riêng của user đang hỏi.
+- **File gốc:** chuyển từ thư mục `data/true_data` sang kho file dùng API của S3, gọi bằng `@aws-sdk/client-s3`. Lên production thì đổi địa chỉ, tài khoản và bucket sang S3 thật.
+  - Chạy trên máy thì xét SeaweedFS, Garage hoặc RustFS. Không dùng MinIO: repo bản miễn phí đã đóng từ 25/04/2026, không còn bản vá bảo mật.
+  - `ingest.js --watch` đang theo dõi thư mục, nên không thấy file nằm trong S3. Upload xong phải tạo job ingest, có thể dùng cách làm hàng đợi của bước 15.
+- **Báo cáo vẫn lưu trong Postgres**, không chuyển sang S3. Báo cáo chỉ là vài KB chữ. Để cùng database thì lưu báo cáo và đổi job sang `done` được trong cùng 1 transaction.
+- Vì sao làm sau bước 16: việc này sửa phần tìm tài liệu. Làm sớm hơn thì khó so điểm báo cáo trước và sau khi sửa `extract`.
+- Vì sao làm trước red teaming: để red teaming thử luôn việc user này lấy tài liệu của user khác.
+- Chốt khi làm: chọn kho file nào. File đã xóa thì xử lý thế nào với hội thoại và báo cáo cũ còn trích nội dung của file.
+- Xong khi:
+  - Test cho thấy Bình không tìm ra tài liệu của An, ở cả 3 chỗ: hỏi đáp, báo cáo, cache.
+  - User thường không thêm được file vào kho chung.
+  - Xóa file rồi thì hỏi mới không còn ra nội dung của file đó.
+  - Điểm tìm tài liệu trên golden dataset không giảm.
 
 **Red teaming app bằng Promptfoo (phần còn lại của bước 13).**
 - Promptfoo gửi các câu tấn công vào `POST /query`. Chạy ít câu mỗi lần vì tốn lượt gọi LLM.
@@ -467,9 +482,9 @@ Watcher chạy trong container Linux thường không nhận được event khi 
 | 12. Chatbot đa năng | Chưa làm | |
 | 13. Bảo vệ app | Xong. Còn red teaming | 25/12/2026 |
 | 14a. Báo cáo, bản đơn giản | Xong | 29/12/2026 |
-| 14b. `plan`, `extract`, tìm lại | Code xong 29/12/2026. Chưa có điểm eval | |
+| 14b. `plan`, `extract`, tìm lại | Code xong 29/12/2026. Đã chấm 2 lần, chưa tốt hơn 14a. Đang sửa `extract` | |
 | 14c. `verify`, sửa bài | Chưa làm | |
-| 15. Hàng đợi và worker | Xong phần chính. Còn 4 việc ở [mục 4](#còn-phải-làm-sau-14c) | 28/12/2026 |
+| 15. Hàng đợi và worker | Xong phần chính. Còn 3 việc ở [mục 4](#còn-phải-làm-sau-14c) | 31/12/2026 |
 | 16. Dùng lại báo cáo cũ | Chưa làm | |
 
 ### Điểm báo cáo của 14a
@@ -495,6 +510,42 @@ Watcher chạy trong container Linux thường không nhận được event khi 
 - Chủ đề 3: bỏ trống `completions` khi dùng hàng đợi, Indexed completion mode, khác nhau giữa `OnFailure` và `Never`.
 - Chủ đề 4: `ttlSecondsAfterFinished`, pod failure policy.
 - Chủ đề 5: `run-now` khác `submit`, job chạy theo lịch, file JSON mô tả job khi tạo bằng CLI.
+
+### Điểm báo cáo của 14b
+
+Chạy 2 lần với cùng code và prompt. Cả 2 lần đều tính đủ 5 báo cáo, không có `fallback`.
+
+| Chủ đề | Coverage 30/12 | Coverage 31/12 | Citation 30/12 | Citation 31/12 |
+|---|---|---|---|---|
+| 1. Autoscaling (HPA và VPA) | 0.88 | 0.88 | 0.86 | 0.88 |
+| 2. CronJob | 0.63 | 0.50 | 0.79 | 0.95 |
+| 3. Hàng đợi với Kubernetes Job | 0.50 | 0.75 | 0.79 | 0.90 |
+| 4. Theo dõi và sửa Job bị lỗi | 0.75 | 0.63 | 0.80 | 0.94 |
+| 5. Tự động tạo job Databricks | 0.75 | 1.00 | 0.81 | 0.78 |
+| **Trung bình** | **0.70** | **0.75** | **0.81** | **0.89** |
+
+- **So với 14a:** Coverage trung bình 2 lần là 0.73 (14a là 0.76), Citation là 0.85 (14a là 0.88). Mức lệch này gần bằng mức lệch ngẫu nhiên giữa 2 lần chạy, nên chỉ kết luận được là 14b chưa tốt hơn.
+- **9 ý từng thiếu ở 14a:** lần 30/12 bù được 4 ý, lần 31/12 bù được 6 ý. Cả 2 lần vẫn thiếu: bỏ trống `completions`, khác nhau giữa `OnFailure` và `Never`, `ttlSecondsAfterFinished`.
+- **Thiếu thêm ý mà 14a có đủ cả 2 lần:** VD `timeZone` và loại `restartPolicy` được dùng với CronJob, cả 2 lần đều thiếu.
+- **Mất ý ở bước nào (lần 31/12, thiếu 10 ý):** 6 ý có rõ trong nguồn nhưng `extract` không lấy ra. 4 ý còn lại thì nguồn không nói rõ. Trong 5 chủ đề, `extract` chỉ lấy ý từ 59 trên 120 nguồn.
+- **`missing` không đáng tin:** LLM báo đã đủ ý ở 4 trên 5 chủ đề, nên các chủ đề đó không được tìm lại.
+- File kết quả: `research-eval-2026-12-30T00-52-02.json` và `research-eval-2026-12-31T01-31-41.json`.
+
+### Thử sửa extract (31/12/2026)
+
+Chạy lại riêng bước `extract` trên nguồn đã lưu của chủ đề 2, 3, 4, rồi nhờ Qwen đếm số ý bắt buộc có trong claim.
+
+| Cách | Gần như chỉ Cloudflare | Chỉ Groq |
+|---|---|---|
+| Hiện tại | 37/72 (51%) | 12/24 (50%) |
+| Prompt mới, chia nguồn làm 2 phần, mỗi phần gọi LLM 1 lần | 52/72 (72%) | 44/88 (50%) |
+
+- **Chưa dùng cách mới**, vì app gọi Groq trước, và trên Groq chưa thấy tốt hơn.
+- **Nghi ngờ, chưa chứng minh:** `reasoning_effort: "low"` không có tác dụng trên Cloudflare, nên model ở đó suy luận kỹ hơn. Lần thử `medium` trên Groq chưa có số liệu, vì hết lượt miễn phí trong ngày.
+- **Lần đo tới, chỉ trên Groq:** so 6 tổ hợp: prompt cũ với 1 phần, prompt mới với 1 phần, prompt mới với 2 phần, mỗi loại chạy `low` và `medium`. Cần khoảng 90.000 token, tức gần nửa lượt miễn phí mỗi ngày của `gpt-oss-20b`. Đừng chạy `research-eval.js` cùng ngày.
+- **Chọn cách mới khi:** số ý tăng ít nhất 10 điểm phần trăm, không chủ đề nào giảm, và không lỗi JSON nhiều hơn.
+- **Đã sửa 2 lỗi nhỏ:** trang web còn ký tự HTML như `&lt;` làm claim đúng bị loại (`research-graph.js`), và bảng điểm không ghi báo cáo nào có Cloudflare trả lời (`research-eval.js`).
+- **Không làm:** nới việc kiểm tra quote. Phần lớn claim bị loại là do LLM viết lại câu thay vì chép nguyên văn.
 
 ### Điểm tìm tài liệu (17/12/2026)
 
@@ -565,6 +616,7 @@ Watcher chạy trong container Linux thường không nhận được event khi 
 | Groq free giới hạn 8.000 token mỗi phút và khoảng 100 lượt mỗi ngày cho mỗi model, dùng chung giữa hỏi đáp và báo cáo | Giới hạn độ dài nguồn. Worker viết 1 báo cáo mỗi lúc, mỗi user 5 báo cáo trong 24 giờ gần nhất. Test luồng bằng LLM giả trước, eval chạy ít câu mỗi lần |
 | Lỗi trong lúc ghi chunk vào Qdrant thì kho có thể có cả chunk cũ và chunk mới của file đó | Chạy lại `ingest.js`, file đó được ingest lại |
 | `step-log.js` in ra terminal cả prompt và câu trả lời chưa kiểm tra. LangSmith còn gửi các nội dung này lên cloud | Chỉ dùng tài liệu mẫu. Không muốn gửi thì đặt `LANGSMITH_TRACING=false`. Lên production thì chỉ ghi model, số token, thời gian |
+| Mọi user dùng chung 1 kho tài liệu. Tài liệu riêng của user này thì user khác hỏi cũng ra, và 1 file xấu ảnh hưởng tới mọi user | Chỉ upload tài liệu ai cũng được xem. Cách sửa nằm ở mục "Việc để sau" |
 | `maskSecrets` chỉ che key có mẫu cố định, không che được mật khẩu tự đặt | Không upload tài liệu có mật khẩu thật. Lên production thì quét lúc ingest |
 | Giới hạn 120 giây của 1 câu hỏi không tính phần ghi Postgres | Chấp nhận. Mỗi câu SQL có giới hạn riêng 10 giây. Ngắt giữa lúc ghi thì dễ hỏng lịch sử chat |
 | `@qdrant/js-client-rest` bản mới cần Node 22 | Dùng bản 1.14.0, là bản cuối chạy được với Node 18 |

@@ -82,6 +82,7 @@ const {
   clearLoginAttempts,
   MAX_QUESTIONS,
 } = require("./rate-limit");
+const { setupResearchCheckpoints } = require("./research-checkpoint");
 const {
   checkNewJob,
   createJob,
@@ -690,6 +691,7 @@ connectCache();
 setupCheckpointer()
   .then(setupAuth)
   .then(setupResearchJobs)
+  .then(setupResearchCheckpoints)
   .then(startServer)
   .catch((error) => {
     console.error(`Không kết nối được Postgres: ${error.message}`);

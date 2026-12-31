@@ -24,6 +24,8 @@ const crypto = require("node:crypto");
 const http = require("node:http");
 const { after, before, beforeEach, test } = require("node:test");
 
+const { MemorySaver } = require("@langchain/langgraph");
+
 const CRONJOB = "How do I run a job every night in Kubernetes?";
 // Câu lạc đề. Chunk gần nhất trong kho vẫn có điểm rerank quá thấp, nên retrieve() trả [].
 const OFF_TOPIC = "How do I bake a chocolate cake?";
@@ -102,6 +104,7 @@ const fakeTavily = http.createServer((req, res) => replyTavily(req, res));
 fakeTavily.keepAliveTimeout = 0;
 
 let researchGraph;
+let runResearch;
 let searchWeb;
 let pool;
 let qdrant;
@@ -116,7 +119,7 @@ before(async () => {
   process.env.TAVILY_API_KEY = "tavily-key-test";
   process.env.LANGSMITH_TRACING = "false";
   ({ pool, qdrant } = require("../clients"));
-  ({ researchGraph, searchWeb } = require("../research-graph"));
+  ({ researchGraph, runResearch, searchWeb } = require("../research-graph"));
 });
 
 after(async () => {
@@ -161,7 +164,13 @@ beforeEach(() => {
   isHanging = false;
   calls = { plan: [], extract: [], writer: [], guard: [] };
   webQueries = [];
+  replyTavily = replyPage;
 });
+
+function replyPage(req, res) {
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify({ results: [PAGE] }));
+}
 
 /**
  * Chạy graph với kết quả tìm web cho trước. pages là 1 trong 3 loại:
@@ -394,6 +403,29 @@ test("quote khác source ở khoảng trắng và ký hiệu Markdown vẫn đư
   assert.equal(state.claims.length, 1);
 });
 
+test("trang web có ký tự HTML thì được đổi về ký tự thường, và quote được nhận", async () => {
+  replyExtract = () => ({
+    claims: [
+      {
+        questionId: 1,
+        sourceNumber: 1,
+        quote: "kubectl logs <pod> && echo '&lt;'",
+        text: "Logs.",
+      },
+    ],
+    missing: [],
+  });
+  const state = await run(OFF_TOPIC, [
+    {
+      ...PAGE,
+      content: "kubectl logs &lt;pod&gt; &amp;&amp; echo &#39;&amp;lt;&#39;",
+    },
+  ]);
+  // "&amp;lt;" chỉ được đổi 1 lần, thành "&lt;".
+  assert.equal(state.sources[0].text, "kubectl logs <pod> && echo '&lt;'");
+  assert.equal(state.claims.length, 1);
+});
+
 test("quote đúng nhưng ghi nhầm số source thì được sửa về đúng source", async () => {
   replyExtract = ({ system }) => {
     const claim = claimOf(1, readSources(system)[1]);
@@ -471,6 +503,94 @@ test("mọi claim đều bị bỏ thì không gọi writer", async () => {
   const state = await run(OFF_TOPIC, [PAGE]);
   assert.equal(state.outcome, "not_enough_info");
   assert.equal(calls.writer.length, 0);
+});
+
+// ===== CHẠY TIẾP TỪ CHECKPOINT =====
+
+/** Checkpointer trong RAM, ném lỗi đúng 1 lần, ở lần ghi thứ failAt. Giả như worker chết lúc đó. */
+class BrokenSaver extends MemorySaver {
+  constructor(failAt) {
+    super();
+    this.failAt = failAt;
+    this.total = 0;
+  }
+
+  async put(...args) {
+    if (++this.total === this.failAt) throw new Error("worker chết");
+    return super.put(...args);
+  }
+
+  async putWrites(...args) {
+    if (++this.total === this.failAt) throw new Error("worker chết");
+    return super.putWrites(...args);
+  }
+}
+
+test("worker chết ở lần ghi checkpoint nào thì chạy tiếp cũng ra đúng báo cáo, đã qua output guardrail", async () => {
+  questions = [{ question: OFF_TOPIC, alternativeQuery: "" }];
+  const runWith = (checkpointer) =>
+    runResearch(OFF_TOPIC, "", undefined, { checkpointer, threadId: "job" });
+
+  const healthy = new BrokenSaver(0);
+  const expected = await runWith(healthy);
+  assert.equal(expected.outcome, "unverified");
+  assert.ok(healthy.total > 5);
+  for (let failAt = 1; failAt <= healthy.total; failAt++) {
+    calls = { plan: [], extract: [], writer: [], guard: [] };
+    const checkpointer = new BrokenSaver(failAt);
+    await assert.rejects(runWith(checkpointer), /worker chết/);
+    const result = await runWith(checkpointer);
+    assert.equal(result.outcome, "unverified", `lần ghi ${failAt}`);
+    assert.equal(result.report, expected.report);
+    assert.equal(result.sources.length, 1);
+    assert.ok(calls.guard.length >= 1, `lần ghi ${failAt}`);
+    // Chỉ node đang dở mới được gọi lại LLM, nên cả 4 bước tốn thêm tối đa 1 lần gọi.
+    const total = Object.values(calls).flat().length;
+    assert.ok(total <= 5, `lần ghi ${failAt}: ${total} lần gọi LLM`);
+  }
+});
+
+test("tìm web lỗi, worker chết ở lần ghi checkpoint nào thì lần sau cũng tìm lại", async () => {
+  questions = [{ question: OFF_TOPIC, alternativeQuery: "" }];
+  const runWith = (checkpointer) =>
+    runResearch(OFF_TOPIC, "", undefined, { checkpointer, threadId: "job" });
+  const replyError = (req, res) => {
+    res.statusCode = 400;
+    res.end("{}");
+  };
+  replyTavily = replyError;
+  const healthy = new BrokenSaver(0);
+  await assert.rejects(runWith(healthy), /Tìm web bị lỗi/);
+  for (let failAt = 1; failAt <= healthy.total; failAt++) {
+    replyTavily = replyError;
+    const checkpointer = new BrokenSaver(failAt);
+    await assert.rejects(runWith(checkpointer));
+    replyTavily = replyPage;
+    const { outcome } = await runWith(checkpointer);
+    assert.equal(outcome, "unverified", `lần ghi ${failAt}`);
+  }
+});
+
+test("bị dừng lúc đang ghi checkpoint: báo lỗi, chạy tiếp được, không làm tắt worker", async () => {
+  const controller = new AbortController();
+  const checkpointer = new MemorySaver();
+  const put = checkpointer.put.bind(checkpointer);
+  checkpointer.put = async () => {
+    controller.abort(new Error("Worker đang tắt."));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    throw new Error("Postgres lỗi");
+  };
+  questions = [{ question: OFF_TOPIC, alternativeQuery: "" }];
+  const checkpoint = { checkpointer, threadId: "job" };
+  await assert.rejects(
+    runResearch(OFF_TOPIC, "", controller.signal, checkpoint),
+  );
+  // Lỗi ghi tới sau khi graph đã dừng. Không ai bắt lỗi đó thì node:test báo test này hỏng.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  checkpointer.put = put;
+  const { outcome } = await runResearch(OFF_TOPIC, "", undefined, checkpoint);
+  assert.equal(outcome, "unverified");
 });
 
 // ===== CHỌN SOURCE =====

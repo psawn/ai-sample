@@ -17,17 +17,19 @@
 //     10:00:00  A nhận job                → hạn chót 10:02:00
 //     10:00:30  A gia hạn                 → hạn chót 10:02:30
 //     10:00:40  A chết, không ai gia hạn  → hạn chót vẫn là 10:02:30
-//     10:02:30  hết hạn                   → worker B được lấy job, viết lại từ đầu
+//     10:02:30  hết hạn                   → worker B được lấy job, viết tiếp
 // - claim_token: mã của 1 lần nhận job. Lần nhận sau có mã mới, nên mã cũ không còn dùng được.
 //   VD worker A bị treo, job được giao cho worker B. Sau đó A chạy tiếp và viết xong.
 //   Mã của A đã cũ nên A không lưu được, và job chỉ có 1 báo cáo là của B.
+// - checkpoint: bản state của graph được lưu vào Postgres sau mỗi node (research-checkpoint.js).
 //
 // Luồng 1 job:
-//   claimJob → runResearch → finishJob
+//   claimJob → runResearch → finishJob → cleanCheckpoints
 //   - Viết bị lỗi hoặc quá 3 phút: job chờ 30 giây, rồi 60 giây, trước khi được thử lại.
 //   - Bấm Ctrl+C: worker dừng viết và trả job về hàng đợi. Lần này không tính vào 3 lần thử.
-//   - Worker chết giữa chừng: phần viết dở mất theo worker, vì báo cáo chỉ được lưu 1 lần ở finishJob.
-//     Worker khác nhận job và viết lại từ đầu, nên không bị lẫn với bản viết dở. Đổi lại, tốn thêm lần gọi LLM.
+//   - Worker chết giữa chừng: worker khác nhận job.
+//   Trong cả 3 trường hợp, lần chạy sau đọc checkpoint và chạy tiếp từ node đang dở, nên không gọi lại LLM cho các node đã xong.
+//   VD worker chết lúc đang chờ writer: lần sau chỉ gọi lại writer, không tách chủ đề và tìm nguồn lại.
 //
 // Mỗi worker viết 1 báo cáo mỗi lúc, để đỡ vượt số token mỗi phút của Groq.
 //
@@ -46,6 +48,10 @@ const { traceable } = require("langsmith/traceable");
 const { logQuestion } = require("../helpers/log");
 
 const { pool } = require("./clients");
+const {
+  cleanCheckpoints,
+  createJobCheckpoint,
+} = require("./research-checkpoint");
 const { RESEARCH_TIMEOUT_MS, runResearch } = require("./research-graph");
 const {
   claimJob,
@@ -59,6 +65,7 @@ const { enableStepLog, logTotal } = require("./step-log");
 const POLL_MS = 2_000;
 const ERROR_WAIT_MS = 5_000;
 const RENEW_MS = 30_000;
+const CLEAN_MS = 60_000;
 const MAX_SAVE_CALLS = 3;
 
 let isStopping = false;
@@ -74,7 +81,7 @@ function stop() {
 function writeReport(job, signal) {
   // Bọc thêm 1 hàm để input trên trace không có signal.
   const run = (topic, writingRequest) =>
-    runResearch(topic, writingRequest, signal);
+    runResearch(topic, writingRequest, signal, createJobCheckpoint(job));
   return traceable(run, {
     name: "research_report",
     run_type: "chain",
@@ -93,7 +100,7 @@ async function keepLease(job, controller) {
 }
 
 /**
- * Postgres lỗi trong chốc lát thì thử lưu lại. Bỏ luôn thì phải gọi LLM viết lại cả báo cáo.
+ * Postgres lỗi trong chốc lát thì thử lưu lại ngay. Bỏ luôn thì job phải chờ để được nhận lại, và tốn 1 lần thử.
  * Vì vậy bấm Ctrl+C lúc này thì worker vẫn lưu cho xong rồi mới tắt.
  */
 async function saveReport(job, result) {
@@ -107,6 +114,15 @@ async function saveReport(job, result) {
       );
       await sleep(ERROR_WAIT_MS);
     }
+  }
+}
+
+/** Dọn lỗi thì chỉ log, vì lần dọn sau sẽ xóa tiếp. */
+async function tryCleanCheckpoints() {
+  try {
+    await cleanCheckpoints();
+  } catch (error) {
+    console.error(`Không dọn được checkpoint: ${error.message}`);
   }
 }
 
@@ -144,6 +160,7 @@ async function processJob(job) {
     clearTimeout(timeout);
     clearInterval(renewing);
   }
+  await tryCleanCheckpoints();
 }
 
 async function main() {
@@ -151,6 +168,10 @@ async function main() {
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   console.log("Worker đang chờ job.");
+  // Dọn thêm mỗi phút, cho các job không đi hết processJob.
+  // VD worker chết ở lần thử thứ 3: claimJob đổi job sang failed, và không worker nào chạy job đó nữa.
+  await tryCleanCheckpoints();
+  const cleaning = setInterval(tryCleanCheckpoints, CLEAN_MS);
   while (!isStopping) {
     try {
       const job = await claimJob();
@@ -163,6 +184,7 @@ async function main() {
       await sleep(ERROR_WAIT_MS);
     }
   }
+  clearInterval(cleaning);
   await pool.end();
 }
 
