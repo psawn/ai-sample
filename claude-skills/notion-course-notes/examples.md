@@ -74,6 +74,10 @@
 ## Cấu trúc
 
 - **Câu dẫn nói 1 đằng, list bên dưới nói 1 nẻo** (2026-12-21, toggle "Chấm guardrail"). Sai: câu dẫn "Có 4 loại kết quả:", nhưng bullet đầu tiên là "Cách nhớ tên", còn 4 loại nằm làm bullet con của nó. User: "4 kết quả nhưng ở dưới lại là cách nhớ tên?". Đúng: dưới "Có 4 loại kết quả" là đúng 4 bullet TP, TN, FP, FN; cách nhớ tên tách thành nhãn riêng. Lỗi sinh ra khi ghép bullet user viết vào chỗ mới mà không đọc lại câu dẫn. Sau khi chuyển hoặc ghép bullet, đọc lại câu dẫn và đếm: câu dẫn hứa N thứ thì list phải có đúng N thứ đó.
+- **Vào thẳng thuật ngữ trước khi nói đang gặp lỗi gì** (2026-12-31, trang RAG cơ bản, toggle "Vì sao chunk bị trùng"). User: "phần giải thích dễ hiểu, note thì khó hiểu", "khó hiểu quá". Cùng trang có thêm 9 toggle mắc lỗi này.
+  - Sai: "Mỗi chunk trong vector store có 1 ID. Nếu ID ngẫu nhiên, index lại sẽ thêm chunk mới mà không xóa chunk cũ.", còn hậu quả chỉ là 1 câu ngắn ở cuối toggle.
+  - Đúng: tình huống ("VD bạn sửa file cronjobs.pdf rồi index lại") → hậu quả user thấy (chatbot vẫn trả lời giờ backup cũ) → nguyên nhân (cách đặt ID) → bảng. Chi tiết riêng của 1 tool (UUID của Qdrant) để cuối toggle.
+  - Cách tự kiểm: đọc 2 câu đầu của toggle, nếu chưa biết đang tránh lỗi gì thì viết lại phần mở đầu. Tên toggle cũng phải nói rõ việc: "Cách index lại 1 file", không phải "Cách xử lý".
 - **Note phẳng: nhãn đậm nối nhau trong 1 toggle dài** (2026-12-10). User chê: "note notion phẳng quá -> người đọc nhìn tưởng các phần liền với nhau". Lỗi xảy ra khi toggle h3 có 3–5 nhãn đậm, nhãn nào cũng kèm bảng, code, Dễ nhầm, nên cả toggle nhìn như 1 khối liền.
   - Đúng: mỗi phần con thành 1 toggle h4 riêng, lấy nhãn cũ làm tên. Thân h3 chỉ giữ định nghĩa, sơ đồ, vài ý tổng quan. Nhãn đậm chỉ dùng bên trong 1 toggle h4 ngắn.
   - Tham chiếu chéo gọi tên toggle, VD: toggle "Các cách cắt", mục 2. Không viết "bảng trên", "ngay dưới".
@@ -84,6 +88,9 @@
 - **N cách mà toggle con lệch nhau** (2026-12-28, trang Redis, "Câu hỏi nối tiếp: 3 cách dùng cache"). Sai: 3 toggle con là "Cách 2 chạy thế nào", "Cách 2 dễ sai ở đâu", "Cách 3 chạy thế nào". User: "tại sao lại xé lẻ ra nhỉ, cách 1 đâu? cách 3 không dễ sai à?". Đúng: mỗi cách 1 toggle, toggle nào cũng có cùng bộ nhãn "Chạy thế nào" và "Dễ sai ở đâu".
   - Lỗi này chỉ thấy khi đặt các toggle cạnh nhau, chấm riêng từng toggle thì toggle nào cũng đạt. Trước khi đăng, in dàn ý cả trang (tên toggle và nhãn đậm bên trong) rồi kiểm 3 điều: thân nói có N thứ thì có đủ N toggle; các toggle cùng nhóm có cùng bộ nhãn; không toggle nào dùng khái niệm mà mục sau mới giải thích.
 - **Ví dụ không ghi là ví dụ** (2026-12-28). Sai: "Nếu cache câu gốc, người đang hỏi về autoscaling có thể nhận hướng dẫn tắt CronJob." User: "đây là ví dụ à? nếu là ví dụ phải nêu rõ". Đúng: nhãn "Ví dụ trả nhầm khi tra cache bằng câu gốc", rồi kể từng bước.
+- **Câu định nghĩa chen giữa mạch giải thích** (2026-12-31, trang RAG nâng cao). Sai: "App thường gửi lại toàn bộ lịch sử chat cho LLM ở mỗi câu hỏi, để LLM hiểu câu hỏi nối tiếp. Agent là LLM được phép gọi tool, VD hàm tìm chunk (đoạn tài liệu). Kết quả của tool cũng nằm trong lịch sử chat, nên chunk của các câu hỏi trước vẫn được gửi lại." User: "lủng củng quá".
+  - Đúng: "Ở mỗi câu hỏi, app thường gửi lại cả lịch sử chat để LLM hiểu câu hỏi nối tiếp. Lịch sử này không chỉ có câu hỏi và câu trả lời, mà còn có các chunk (đoạn tài liệu) agent đã tìm được. Vì vậy càng chat lâu, LLM càng phải đọc nhiều chunk cũ."
+  - Cách tự kiểm: câu sau phải nối tiếp ý câu trước. Giải nghĩa thuật ngữ bằng vài chữ trong ngoặc, không tách thành 1 câu riêng giữa đoạn. Thuật ngữ đã giải nghĩa ngay ở thân toggle cha thì không cần nhắc lại.
 
 ## Mâu thuẫn và số liệu
 
@@ -94,6 +101,9 @@
 - **1 cụm số mang 2 nghĩa**: "hạng 2 và 4" ở bullet trên là hạng sau rerank, ở câu dưới lại là hạng theo vector search. Bảng có 2 cột hạng thì gọi chunk bằng tên ("chunk xử lý lỗi"), không gọi bằng số hạng.
 - **Dễ nhầm nói chung cho mọi trường hợp trong khi chỉ đúng với 1 trường hợp** (2026-12-11, Reducer). "Node trả về cả lịch sử thì lịch sử bị chép đôi" đứng ngay trên bullet nói reducer có sẵn gộp theo id. Thực ra chỉ reducer kiểu concat mới chép đôi. Sửa: nói rõ Dễ nhầm áp cho trường hợp nào, đặt sau phần giới thiệu các trường hợp.
 - **1 thứ gọi bằng 2 tên trong cùng toggle**: mở đầu gọi "cross-encoder", vài dòng sau gọi "reranker". Nói rõ quan hệ 1 lần ("Reranker dùng cross-encoder"), rồi giữ 1 tên đến hết toggle.
+
+- **Kết luận rộng hơn phần đã chạy thử** (2026-12-31, toggle trace, Codex và Claude cùng phát hiện). Chỉ thử 1 hàm gọi thẳng trong tool, nhưng viết "hàm tự viết không tự hiện". Thực ra tool và node của LangGraph cũng là hàm tự viết mà vẫn hiện trong trace. Đúng: "hàm JavaScript bình thường mà tool hoặc node gọi thẳng thì không tự hiện". Cách tự kiểm: tìm 1 trường hợp trái với câu kết luận rồi chạy thử trước khi viết.
+- **Code mẫu không làm được điều phần chữ hứa** (cùng toggle). Chữ nói cần xem điểm của chunk bị loại, code lại chỉ trả về 5 chunk được giữ và không có dòng gọi hàm đã bọc. Đúng: trả về cả 12 chunk kèm điểm rồi mới lấy 5, và có dòng gọi hàm trong tool.
 
 ## Lỗi giảng viên từng gặp (để nhớ phải verify)
 
