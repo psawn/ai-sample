@@ -33,7 +33,7 @@ If you need to look up some information before asking a follow up question, you 
 
 /** In câu trả lời cuối, tách riêng khỏi log của các node. */
 function printAnswer(result) {
-  console.log(`\n>>> KẾT QUẢ CUỐI: ${result.messages.at(-1).content}\n`);
+  console.log(`\n>>> KẾT QUẢ CUỐI: ${result.messages.at(-1).text}\n`);
 }
 
 /**
@@ -64,7 +64,7 @@ async function main() {
 
   // Câu 1: kiến thức phổ thông -> Model tự trả lời, không gọi tool.
   console.log(
-    "\n========== Câu 1: câu hỏi phổ thông - model tự trả lời, KHÔNG gọi tool ==========",
+    "\n========== Câu 1: câu hỏi phổ thông (thường không cần gọi tool) ==========",
   );
   const result1 = await abot.graph.invoke({
     messages: [new HumanMessage("What is the capital of Australia?")],
@@ -73,7 +73,7 @@ async function main() {
 
   // Câu 2: thông tin ít phổ biến -> Model không chắc, phải gọi tool.
   console.log(
-    "\n========== Câu 2: câu hỏi ít phổ biến - model KHÔNG tự tin, phải gọi tool ==========",
+    "\n========== Câu 2: câu hỏi ít phổ biến (thường phải gọi tool) ==========",
   );
   const result2 = await abot.graph.invoke({
     messages: [

@@ -27,6 +27,20 @@ const { z } = require("zod");
 
 const WIKI_API = "https://en.wikipedia.org/w/api.php";
 
+/** Gọi Wikipedia API. Quá 10 giây hoặc Wikipedia báo lỗi thì throw. */
+async function callWikipedia(params) {
+  const response = await fetch(`${WIKI_API}?${params}`, {
+    headers: { "User-Agent": "langchain-demo/1.0" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Wikipedia request failed: ${response.status}`);
+  }
+  const data = await response.json();
+  if (data.error) throw new Error(`Wikipedia error: ${data.error.info}`);
+  return data;
+}
+
 /** Bước 1: tìm tối đa 3 tiêu đề trang liên quan tới query. */
 async function searchTitles(query) {
   const params = new URLSearchParams({
@@ -36,8 +50,7 @@ async function searchTitles(query) {
     srlimit: "3",
     format: "json",
   });
-  const response = await fetch(`${WIKI_API}?${params}`);
-  const data = await response.json();
+  const data = await callWikipedia(params);
   return data.query.search.map((item) => item.title);
 }
 
@@ -55,16 +68,15 @@ async function getPageSummary(title) {
     titles: title,
     format: "json",
   });
-  const response = await fetch(`${WIKI_API}?${params}`);
-  const data = await response.json();
+  const data = await callWikipedia(params);
   const pages = data.query.pages;
   // Key của pages là pageId, không biết trước -> lấy phần tử đầu tiên.
   return Object.values(pages)[0]?.extract ?? "";
 }
 
 /** Hàm thực thi của Tool: chạy bước 1 + 2, gộp kết quả (bước 3). */
-async function fetchWikipediaSummaries(query) {
-  const titles = await searchTitles(query);
+async function fetchWikipediaSummaries({ input }) {
+  const titles = await searchTitles(input);
   const summaries = [];
   for (const title of titles) {
     const extract = await getPageSummary(title);
@@ -83,12 +95,16 @@ async function fetchWikipediaSummaries(query) {
 
 /**
  * tool(fn, options): chỉ gắn name / description / schema cho fn, không đổi cách fn chạy.
- * schema là z.string() -> input là 1 chuỗi query, không phải object.
+ *
+ * Không nên dùng schema z.string(), vì LangChain đổi thành { input } nhưng không bắt buộc có input.
+ * Khi đó LLM gọi thiếu input thì tool tìm chữ "undefined".
  */
 const searchWikipedia = tool(fetchWikipediaSummaries, {
   name: "search_wikipedia",
   description: "Run Wikipedia search and get page summaries.",
-  schema: z.string().describe("query to search on Wikipedia"),
+  schema: z.object({
+    input: z.string().trim().min(1).describe("query to search on Wikipedia"),
+  }),
 });
 
 // ===== KỊCH BẢN MINH HỌA =====
@@ -98,10 +114,11 @@ async function main() {
 
   // Gọi thẳng Tool, không qua LLM, với từ khóa "langchain".
   try {
-    const result = await searchWikipedia.invoke("langchain");
+    const result = await searchWikipedia.invoke({ input: "langchain" });
     console.log("\nresult:", result);
   } catch (error) {
-    console.log("\nexception on external access");
+    console.error("\nGọi Wikipedia bị lỗi:", error.message);
+    process.exitCode = 1;
   }
 }
 

@@ -20,14 +20,19 @@
 require("../../../_shared/polyfill");
 
 const { SystemMessage, ToolMessage } = require("@langchain/core/messages");
+const { ToolInputParsingException } = require("@langchain/core/tools");
 const { StateGraph, END, MessagesAnnotation } = require("@langchain/langgraph");
 
+const {
+  assertNotEmpty,
+  ensureUniqueToolCallIds,
+} = require("../../../_shared/tool-history");
+
 // State: dữ liệu chung, các node cùng đọc và ghi.
-// MessagesAnnotation là state dựng sẵn, chỉ có 1 field "messages".
-// Node return { messages: [...] } -> được nối thêm vào mảng messages chung.
+// MessagesAnnotation: state có sẵn field messages, để lưu lịch sử chat.
+// Node trả { messages: [message mới] } thì LangGraph tự thêm message đó vào lịch sử.
 const AgentState = MessagesAnnotation;
 
-/** Format kết quả tool để log: cắt bớt nếu quá dài, thụt lề từng dòng. */
 function formatToolResult(text, maxLength = 500) {
   const str = String(text);
   const truncated =
@@ -49,7 +54,6 @@ class Agent {
     const graph = new StateGraph(AgentState);
 
     // 1. Đăng ký node. Chưa chạy ngay: khi .invoke(), LangGraph mới gọi và truyền state.
-    //    .bind(this): không bind thì `this` bên trong là undefined -> lỗi this.model.
     graph.addNode("llm", this.callModel.bind(this));
     graph.addNode("action", this.takeAction.bind(this));
 
@@ -60,7 +64,6 @@ class Agent {
     // 3. Rẽ nhánh sau "llm": existsAction(state) kiểm tra có tool_calls không.
     //    - "true"  -> "action" chạy tool.
     //    - "false" -> END.
-    //    Key là string vì key object JS luôn là string, khớp với giá trị existsAction() trả về.
     graph.addConditionalEdges("llm", this.existsAction.bind(this), {
       true: "action",
       false: END,
@@ -98,7 +101,10 @@ class Agent {
     if (this.system) {
       messages = [new SystemMessage(this.system), ...messages];
     }
-    const message = await this.model.invoke(messages);
+    const response = await this.model.invoke(messages);
+    assertNotEmpty(response);
+    // Có LLM dùng lại ID cũ cho tool call mới. Khi đó cấp ID khác, để biết kết quả nào thuộc tool call nào.
+    const message = ensureUniqueToolCallIds(response, state.messages);
 
     if (message.tool_calls?.length) {
       const names = message.tool_calls.map((c) => c.name).join(", ");
@@ -109,7 +115,6 @@ class Agent {
       );
     }
 
-    // Trả về message mới -> LangGraph nối thêm vào state.messages.
     return { messages: [message] };
   }
 
@@ -133,14 +138,27 @@ class Agent {
           new ToolMessage({
             tool_call_id: call.id,
             name: call.name,
+            status: "error",
             content: "bad tool name, retry",
           }),
         );
         continue;
       }
 
-      // invoke(call) với cả tool_call -> tool trả về ToolMessage (có sẵn tool_call_id).
-      const toolMessage = await this.tools[call.name].invoke(call);
+      // Truyền cả tool call (có id) thì tool trả về ToolMessage có sẵn tool_call_id.
+      let toolMessage;
+      try {
+        toolMessage = await this.tools[call.name].invoke(call);
+      } catch (error) {
+        if (!(error instanceof ToolInputParsingException)) throw error;
+        // Model truyền sai tham số, VD input là mảng thay vì chuỗi. Gửi lỗi lại để Model tự sửa.
+        toolMessage = new ToolMessage({
+          tool_call_id: call.id,
+          name: call.name,
+          status: "error",
+          content: `Invalid arguments, fix them and retry. ${error.message}`,
+        });
+      }
       console.log(`  -> Tool "${call.name}" trả về:`);
       console.log(formatToolResult(toolMessage.content));
       results.push(toolMessage);
@@ -150,7 +168,6 @@ class Agent {
       `[Node "action"]  Hoàn thành -> Quay lại Node "llm" để Model đọc kết quả`,
     );
 
-    // Trả về mảng ToolMessage -> LangGraph nối thêm vào state.messages.
     return { messages: results };
   }
 }

@@ -145,7 +145,7 @@ async function main() {
     else finalState = chunk;
   }
 
-  console.log(`\n>>> TRẢ LỜI CUỐI: ${finalState.messages.at(-1).content}\n`);
+  console.log(`\n>>> TRẢ LỜI CUỐI: ${finalState.messages.at(-1).text}\n`);
 
   // Duyệt và in toàn bộ nội dung các file ảo được tạo ra trong quá trình chạy.
   for (const [path, file] of Object.entries(finalState.files ?? {})) {

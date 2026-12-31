@@ -1,25 +1,24 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 7: TIME TRAVEL (QUAY LẠI CHECKPOINT CŨ, RẼ NHÁNH) - BẢN createAgent
 //
-// Mục đích: làm time travel như 07a, với agent tạo bằng createAgent + middleware.
+// Mục đích: quay lại 1 checkpoint cũ và thử nhiều cách chạy tiếp.
 //
-// Checkpointer lưu state sau mỗi bước. Ta quay lại 1 checkpoint cũ và chạy tiếp
-// theo nhiều cách khác nhau -> mỗi cách tạo 1 nhánh (branch) lịch sử riêng.
+// Từ cần biết:
+// - checkpoint: bản lưu state của agent sau mỗi bước.
+// - branch: 1 cách chạy tiếp từ checkpoint cũ.
+// - decision: quyết định cho 1 tool call đang chờ.
+//     approve → cho chạy
+//     edit    → sửa tham số rồi chạy
+// - Command({ resume }): gửi decision để agent chạy tiếp.
 //
-// Các branch (2, 3, 4 đều rẽ ra từ cùng 1 checkpoint đang chờ duyệt):
-// 1. Original: chạy lần đầu, bị chặn trước khi gọi tool.
-// 2. Replay: duyệt (approve), chạy tiếp như cũ.
-// 3. Edit: duyệt kèm sửa query (decision "edit").
-// 4. Inject mock: tự chèn kết quả tool giả, bỏ qua middleware.
+// Các branch trong bài:
+//   Branch 1: chạy lần đầu, dừng trước khi tool chạy. Đây là checkpoint để quay lại.
+//   Branch 2: quay lại, chạy tiếp như bình thường.
+//   Branch 3: quay lại, sửa tham số của tool call rồi chạy tiếp.
+//   Branch 4: quay lại, đưa kết quả giả cho Model thay vì chạy tool. Model yêu cầu gọi thêm thì vẫn chạy tool thật.
 //
-// Model có thể gọi tool nhiều lần, lần nào cũng bị chặn.
-// -> Mỗi branch phải lặp resume tới khi state.next rỗng.
-//
-// Cùng bài toán với 07a-time-travel-manual-graph.js. Khác biệt:
-// - Chặn bằng humanInTheLoopMiddleware, không bằng interruptBefore.
-// - Chạy tiếp bằng Command({ resume: { decisions } }), không bằng stream(null, config).
-// - Node chạy tool tên "tools" (createAgent tự đặt), không phải "action".
-// - Lúc bị chặn, next là ["HumanInTheLoopMiddleware.after_model"], không phải ["tools"].
+// Bản tự dựng graph: 07a-time-travel-manual-graph.js.
+// Cách chạy (từ thư mục gốc của repo): node 03-langchain/13-langgraph/07b-time-travel-create-agent.js
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -29,6 +28,8 @@ const { ToolMessage } = require("@langchain/core/messages");
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 const { MemorySaver, Command } = require("@langchain/langgraph");
 const { createAgent, humanInTheLoopMiddleware } = require("langchain");
+
+const { toolHistoryMiddleware } = require("../../_shared/tool-history");
 
 const { webSearch } = require("./helpers/tool");
 
@@ -41,21 +42,33 @@ If you need to look up some information before asking a follow up question, you 
 /** In dữ liệu trả về sau mỗi node chạy xong. */
 function printStepEvent(event) {
   for (const [node, value] of Object.entries(event)) {
-    // Lúc bị middleware chặn, stream() trả thêm event phụ "__interrupt__".
-    // Event này không có messages, không phải node thật -> bỏ qua.
+    // Lúc agent dừng, stream() trả thêm event "__interrupt__". Event này không có messages nên bỏ qua.
     if (!value?.messages) continue;
 
-    const lastMessage = value.messages.at(-1);
-    console.log(`[${node}]`, lastMessage.content || lastMessage.tool_calls);
+    for (const message of value.messages) {
+      if (message.text) console.log(`[${node}]`, message.text);
+      if (message.tool_calls?.length) {
+        console.log(`[${node}]`, JSON.stringify(message.tool_calls, null, 2));
+      }
+    }
   }
 }
 
+// Code tự duyệt tối đa 10 lần. Nếu không giới hạn, Model có thể yêu cầu gọi tool mãi và tốn tiền API.
+const MAX_AUTO_APPROVALS = 10;
+
+/** Duyệt mọi tool call đang chờ. Mỗi tool call cần 1 decision. */
+function approveAll(toolCalls) {
+  const decisions = toolCalls.map(() => ({ type: "approve" }));
+  return new Command({ resume: { decisions } });
+}
+
 /**
- * Chạy tiếp từ `config` tới khi xong (`state.next` rỗng).
+ * Chạy từ checkpoint cũ tới khi agent trả lời xong.
  *
- * - Lần đầu: dùng `firstInput` + `config` → chạy từ đúng checkpoint rẽ nhánh.
- * - Lần sau: dùng `thread` (không kèm checkpoint) → chạy từ checkpoint mới nhất.
- * - Nếu dùng lại `config` cũ, graph cứ chạy lại từ cùng 1 điểm → lặp vô hạn.
+ * - Lần đầu: gửi `firstInput` và chạy từ `config`, tức checkpoint cũ.
+ * - Các lần sau: duyệt luôn và chạy từ `thread`, tức checkpoint mới nhất.
+ *   Nếu vẫn dùng `config`, agent quay lại checkpoint cũ mãi và không bao giờ xong.
  */
 async function resumeUntilDone(agent, config, firstInput, thread) {
   let events = await agent.stream(firstInput, config);
@@ -64,9 +77,12 @@ async function resumeUntilDone(agent, config, firstInput, thread) {
   }
 
   let state = await agent.graph.getState(thread);
-  while (state.next.length > 0) {
+  for (let i = 0; state.next.length > 0; i++) {
+    if (i === MAX_AUTO_APPROVALS) {
+      throw new Error("Model yêu cầu gọi tool quá nhiều lần.");
+    }
     events = await agent.stream(
-      new Command({ resume: { decisions: [{ type: "approve" }] } }),
+      approveAll(state.tasks[0].interrupts[0].value.actionRequests),
       thread,
     );
     for await (const event of events) {
@@ -88,42 +104,43 @@ async function main() {
 
   const memory = new MemorySaver();
 
-  // Mỗi lần Model gọi tool "web_search" đều bị chặn chờ duyệt.
-  // Tương đương interruptBefore: ["action"] ở bản manual-graph.
+  // Mỗi khi Model yêu cầu gọi web_search, agent dừng lại chờ duyệt.
   const hitlMiddleware = humanInTheLoopMiddleware({
     interruptOn: { web_search: true },
   });
 
-  // Khai báo tools: Agent sẽ tự động chạy tool và gửi lại kết quả cho LLM theo vòng lặp cho đến khi hoàn tất.
-  // Riêng web_search: hitlMiddleware dừng lại chờ người duyệt trước khi chạy.
   const agent = createAgent({
     model: llm,
     tools: [webSearch],
     systemPrompt: prompt,
     checkpointer: memory,
-    middleware: [hitlMiddleware],
+    // toolHistoryMiddleware: chỉ gửi cho Model kết quả tool của 3 câu hỏi gần nhất. Lịch sử đã lưu vẫn giữ đủ.
+    middleware: [hitlMiddleware, toolHistoryMiddleware],
   });
 
   const thread = { configurable: { thread_id: "1" } };
 
-  // Branch 1 (gốc): chạy lần đầu, dừng chờ duyệt tool.
   console.log(
     "\n========== [BRANCH 1] Chạy lần đầu (Bị chặn trước khi gọi Tool) ==========",
   );
   const firstEvents = await agent.stream(
-    { messages: [{ role: "user", content: "Whats the weather in LA?" }] },
+    { messages: [{ role: "user", content: "What is the climate of LA like?" }] },
     thread,
   );
   for await (const event of firstEvents) {
     printStepEvent(event);
   }
 
-  // stream() không trả interrupt request như invoke() -> đọc qua getState().
+  // Đọc tool call đang chờ bằng getState(), vì printStepEvent bỏ qua event "__interrupt__".
   const firstState = await agent.graph.getState(thread);
-  console.log(
-    "-> Đang chờ duyệt:",
-    firstState.tasks[0].interrupts[0].value.actionRequests,
-  );
+  // Model có thể không gọi web_search. Khi đó không có tool call để thử các branch.
+  if (firstState.next.length === 0) {
+    console.log("-> Model không gọi web_search nên không rẽ nhánh được.");
+    return;
+  }
+  // actionRequests chỉ gồm tool call cần duyệt, tức web_search. Mỗi mục cần 1 decision.
+  const { actionRequests } = firstState.tasks[0].interrupts[0].value;
+  console.log("-> Đang chờ duyệt:", actionRequests);
 
   // Lấy toàn bộ checkpoint, từ mới nhất tới cũ nhất.
   const states = [];
@@ -132,77 +149,75 @@ async function main() {
   }
   console.log(`\n-> Có ${states.length} checkpoint trong lịch sử.`);
 
-  // Điểm rẽ nhánh: checkpoint đang chờ duyệt (message cuối có tool_calls).
-  // Không tìm theo next.includes("tools") như bản manual-graph,
-  // vì middleware dừng tại "HumanInTheLoopMiddleware.after_model", không phải trước "tools".
+  // Tìm checkpoint mới nhất có message cuối là yêu cầu gọi tool. Agent đang dừng ở checkpoint này.
   const toReplay = states.find((snapshot) => snapshot.values.messages?.at(-1)?.tool_calls?.length);
   console.log("-> Checkpoint được chọn để làm điểm rẽ nhánh. Node sắp chạy:", toReplay.next);
+  const pendingToolCalls = toReplay.values.messages.at(-1).tool_calls;
 
-  // Branch 2 (replay): duyệt rồi chạy tiếp như cũ.
   console.log("\n========== [BRANCH 2] Replay: Duyệt rồi chạy tiếp nguyên bản ==========");
 
-  // resume mang decisions cho middleware biết xử lý tool call đang chờ thế nào.
-  // Thay cho stream(null, config) ở bản manual-graph.
-  // Giải thích Command xem 04b-human-approval-create-agent.js.
   const branch2State = await resumeUntilDone(
     agent,
     toReplay.config,
-    new Command({ resume: { decisions: [{ type: "approve" }] } }),
+    approveAll(actionRequests),
     thread,
   );
-  console.log(">>> [Branch 2] Kết quả:", branch2State.values.messages.at(-1).content);
+  console.log(">>> [Branch 2] Kết quả:", branch2State.values.messages.at(-1).text);
 
-  // Branch 3 (edit): duyệt kèm sửa tool call.
   console.log("\n========== [BRANCH 3] Edit: Duyệt kèm sửa Tool Call ==========");
 
-  const originalAction = toReplay.values.messages.at(-1).tool_calls[0];
+  // Checkpoint cũ đã lưu decision "approve" của branch 2. Gửi "edit" vào đó thì LangGraph bỏ qua.
+  // Vì vậy phải tạo bản sao của checkpoint, rồi gửi "edit" vào bản sao.
+  const branch3Config = await agent.graph.updateState(
+    toReplay.config,
+    null,
+    "__copy__",
+  );
 
-  // decision "edit": middleware tự thay tool call.
-  // Không cần tự sửa message hay gọi updateState() như bản manual-graph.
   const branch3State = await resumeUntilDone(
     agent,
-    toReplay.config,
+    branch3Config,
     new Command({
       resume: {
         decisions: [
           {
             type: "edit",
             editedAction: {
-              name: originalAction.name,
-              args: { query: "current weather in LA, accuweather" },
+              name: actionRequests[0].name,
+              args: { input: "average temperature in Los Angeles" },
             },
           },
+          ...actionRequests.slice(1).map(() => ({ type: "approve" })),
         ],
       },
     }),
     thread,
   );
-  console.log(">>> [Branch 3] Kết quả:", branch3State.values.messages.at(-1).content);
+  console.log(">>> [Branch 3] Kết quả:", branch3State.values.messages.at(-1).text);
 
-  // Branch 4 (inject mock): tự chèn kết quả tool giả, bỏ qua middleware.
   console.log("\n========== [BRANCH 4] Inject: Tự chèn ToolMessage giả lập ==========");
 
-  const finalToolCallId = toReplay.values.messages.at(-1).tool_calls[0].id;
+  // Mỗi tool call cần 1 ToolMessage. Ở đây các tool call dùng chung 1 kết quả giả.
   const stateUpdate = {
-    messages: [
-      new ToolMessage({
-        tool_call_id: finalToolCallId,
-        name: "web_search",
-        content: "54 degree celcius",
-      }),
-    ],
+    messages: pendingToolCalls.map(
+      (toolCall) =>
+        new ToolMessage({
+          tool_call_id: toolCall.id,
+          name: toolCall.name,
+          content: "The average temperature in LA is 54 degrees Celsius.",
+        }),
+    ),
   };
 
-  // updateState với asNode "tools": ghi thẳng vào checkpoint, không qua middleware.
-  // Graph coi như node "tools" đã chạy xong -> node kế tiếp là "model_request".
+  // Tham số "tools": coi như node "tools" (node chạy tool) vừa chạy xong, nên agent gọi Model ngay sau đó.
   const branch4Config = await agent.graph.updateState(toReplay.config, stateUpdate, "tools");
   console.log(
     "-> Kết quả Tool giả lập đã chèn:",
-    (await agent.graph.getState(branch4Config)).values.messages.at(-1).content,
+    (await agent.graph.getState(branch4Config)).values.messages.at(-1).text,
   );
 
   const branch4State = await resumeUntilDone(agent, branch4Config, null, thread);
-  console.log(">>> [Branch 4] Kết quả:", branch4State.values.messages.at(-1).content);
+  console.log(">>> [Branch 4] Kết quả:", branch4State.values.messages.at(-1).text);
 }
 
 main();

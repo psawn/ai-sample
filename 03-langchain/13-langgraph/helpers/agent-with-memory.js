@@ -1,39 +1,43 @@
 // =======================================================================
 // LANGGRAPH - AGENT CÓ CHECKPOINTER (NHỚ HỘI THOẠI)
 //
-// Agent ReAct giống agent.js, thêm checkpointer khi compile graph.
-// Checkpointer lưu state.messages sau mỗi node, tách riêng theo thread_id.
+// Mục đích: agent nhớ được các câu trước trong cùng 1 cuộc hội thoại.
+// File này chỉ export lớp Agent cho các bài khác dùng, không tự chạy.
 //
-// Nhờ vậy:
-// - Hỏi nhiều lượt mà không cần tự gửi lại lịch sử.
-// - Chạy nhiều cuộc hội thoại độc lập, mỗi thread_id là 1 cuộc.
+// Từ cần biết:
+// - state.messages: lịch sử chat, gồm cả yêu cầu gọi tool và kết quả tool.
+// - checkpointer: nơi graph lưu state sau mỗi node.
+// - thread_id: mã của 1 cuộc hội thoại. VD thread "1" và thread "2" có lịch sử riêng.
 //
-// File này chỉ export lớp `Agent` cho các bài demo dùng lại (không tự chạy).
-//
-// Các file đang sử dụng:
-//   - 02a-persistence-manual-graph.js
-//   - 03a-streaming-tokens-manual-graph.js
+// Luồng xử lý:
+//   1. Graph lấy lịch sử theo thread_id, rồi thêm câu hỏi mới.
+//   2. Node "llm" → bỏ kết quả tool cũ → gọi Model.
+//   3. Model yêu cầu gọi tool → node "action" chạy tool → quay lại bước 2.
+//   4. Model trả lời luôn → kết thúc.
 // =======================================================================
 
 require("../../../_shared/polyfill");
 
 const { SystemMessage, ToolMessage } = require("@langchain/core/messages");
+const { ToolInputParsingException } = require("@langchain/core/tools");
 const { StateGraph, END, MessagesAnnotation } = require("@langchain/langgraph");
 
-// State: dữ liệu chung, các node cùng đọc và ghi. Giống agent.js.
+const {
+  assertNotEmpty,
+  clearOldToolResults,
+  ensureUniqueToolCallIds,
+} = require("../../../_shared/tool-history");
+
+// State: dữ liệu chung, các node cùng đọc và ghi.
 const AgentState = MessagesAnnotation;
 
-// Agent = Model + tools + system prompt + checkpointer, chạy trong 1 graph.
 class Agent {
-  // checkpointer: nơi lưu state (vd: new MemorySaver()).
-  // Bắt buộc để graph nhớ hội thoại giữa các lần .invoke() / .stream().
+  // checkpointer: VD new MemorySaver(). Không có checkpointer thì agent quên hết sau mỗi câu hỏi.
   constructor(model, tools, checkpointer, system = "") {
     this.system = system;
     this.tools = Object.fromEntries(tools.map((t) => [t.name, t]));
     this.model = model.bindTools(tools);
 
-    // Graph giống agent.js (giải thích từng bước ở đó):
-    // START -> llm -> có tool_calls thì action -> llm, không thì END.
     const graph = new StateGraph(AgentState);
     graph.addNode("llm", this.callModel.bind(this));
     graph.addNode("action", this.takeAction.bind(this));
@@ -44,9 +48,6 @@ class Agent {
     });
     graph.addEdge("action", "llm");
 
-    // Khác agent.js duy nhất ở đây: compile kèm checkpointer.
-    // Graph tự lưu và khôi phục state theo thread_id.
-    // checkpointer do nơi gọi new Agent(...) tạo và truyền vào.
     this.graph = graph.compile({ checkpointer });
   }
 
@@ -58,12 +59,17 @@ class Agent {
 
   // Node "llm": thêm system prompt vào đầu messages, rồi gọi Model.
   async callModel(state) {
-    let messages = state.messages;
+    // Chỉ gửi cho Model kết quả tool của 3 câu hỏi gần nhất. state.messages vẫn giữ đủ.
+    let messages = clearOldToolResults(state.messages);
     if (this.system) {
       messages = [new SystemMessage(this.system), ...messages];
     }
-    const message = await this.model.invoke(messages);
-    return { messages: [message] };
+    const response = await this.model.invoke(messages);
+    assertNotEmpty(response);
+    // Có LLM dùng lại ID cũ cho tool call mới. Khi đó cấp ID khác, để biết kết quả nào thuộc tool call nào.
+    return {
+      messages: [ensureUniqueToolCallIds(response, state.messages)],
+    };
   }
 
   // Node "action": chạy lần lượt từng tool_call trong message cuối.
@@ -80,13 +86,26 @@ class Agent {
           new ToolMessage({
             tool_call_id: call.id,
             name: call.name,
+            status: "error",
             content: "bad tool name, retry",
           }),
         );
         continue;
       }
 
-      const toolMessage = await this.tools[call.name].invoke(call);
+      let toolMessage;
+      try {
+        toolMessage = await this.tools[call.name].invoke(call);
+      } catch (error) {
+        if (!(error instanceof ToolInputParsingException)) throw error;
+        // Model truyền sai tham số, VD input là mảng thay vì chuỗi. Gửi lỗi lại để Model tự sửa.
+        toolMessage = new ToolMessage({
+          tool_call_id: call.id,
+          name: call.name,
+          status: "error",
+          content: `Invalid arguments, fix them and retry. ${error.message}`,
+        });
+      }
       results.push(toolMessage);
     }
 

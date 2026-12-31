@@ -1,29 +1,37 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 4: HUMAN IN THE LOOP (DUYỆT TAY) - BẢN createAgent
 //
-// Mục đích: làm cùng việc duyệt tay như 04a bằng humanInTheLoopMiddleware.
+// Mục đích: agent dừng lại chờ người dùng duyệt trước khi chạy tool.
 //
-// Agent dừng lại chờ người dùng duyệt (y/n) trước mỗi lần gọi tool.
-// Dùng createAgent + humanInTheLoopMiddleware.
+// Từ cần biết:
+// - humanInTheLoopMiddleware: chặn các tool ghi trong interruptOn, VD web_search.
+// - result.__interrupt__: chứa các tool call đang chờ duyệt.
+// - decision: quyết định cho 1 tool call.
+//     approve → cho chạy
+//     reject  → không chạy
+//     edit    → sửa tham số rồi chạy
+// - Command({ resume }): gửi decision để agent chạy tiếp.
 //
-// Luồng:
-// 1. agent.invoke() -> Model muốn gọi tool -> bị chặn, trả về result.__interrupt__.
-// 2. Người dùng chọn approve / reject cho từng tool call đang chờ.
-// 3. agent.invoke(new Command({ resume: { decisions } }), thread) -> chạy tiếp.
-// 4. Còn __interrupt__ thì quay lại bước 2.
+// Luồng xử lý:
+//   1. Model yêu cầu gọi web_search → agent dừng, trả result.__interrupt__.
+//   2. Người dùng gõ y hoặc n.
+//   3. Gửi decision bằng Command → agent chạy tiếp.
+//   4. Model yêu cầu gọi web_search lần nữa → quay lại bước 2.
 //
-// Cùng bài toán với 04a-human-approval-manual-graph.js. Khác biệt:
-// - Chặn theo tên tool (interruptOn: { web_search: true }), không theo tên node.
-// - Không dùng getState() / stream(null, thread). Đọc result.__interrupt__, chạy tiếp bằng Command.
+// Bản tự dựng graph: 04a-human-approval-manual-graph.js.
+// Cách chạy (từ thư mục gốc của repo): node 03-langchain/13-langgraph/04b-human-approval-create-agent.js
 // =======================================================================
 
 require("../../_shared/polyfill");
 require("dotenv").config();
 const readline = require("node:readline/promises");
 
+const { ToolMessage } = require("@langchain/core/messages");
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 const { MemorySaver, Command } = require("@langchain/langgraph");
 const { createAgent, humanInTheLoopMiddleware } = require("langchain");
+
+const { toolHistoryMiddleware } = require("../../_shared/tool-history");
 
 const { webSearch } = require("./helpers/tool");
 
@@ -43,20 +51,18 @@ async function main() {
 
   const memory = new MemorySaver();
 
-  // Mỗi lần Model gọi tool "web_search" đều bị chặn chờ duyệt.
-  // Tương đương interruptBefore: ["action"] ở bản manual-graph.
+  // Mỗi khi Model yêu cầu gọi web_search, agent dừng lại chờ duyệt.
   const hitlMiddleware = humanInTheLoopMiddleware({
     interruptOn: { web_search: true },
   });
 
-  // Khai báo tools: Agent sẽ tự động chạy tool và gửi lại kết quả cho LLM theo vòng lặp cho đến khi hoàn tất.
-  // Riêng web_search: hitlMiddleware dừng lại chờ người duyệt trước khi chạy.
   const agent = createAgent({
     model: llm,
     tools: [webSearch],
     systemPrompt: prompt,
     checkpointer: memory,
-    middleware: [hitlMiddleware],
+    // toolHistoryMiddleware: chỉ gửi cho Model kết quả tool của 3 câu hỏi gần nhất. Lịch sử đã lưu vẫn giữ đủ.
+    middleware: [hitlMiddleware, toolHistoryMiddleware],
   });
 
   const thread = { configurable: { thread_id: "1" } };
@@ -65,14 +71,13 @@ async function main() {
     output: process.stdout,
   });
 
-  // Lượt đầu: Model muốn gọi web_search -> bị chặn, trả về result.__interrupt__.
   let result = await agent.invoke(
-    { messages: [{ role: "user", content: "Whats the weather in SF?" }] },
+    { messages: [{ role: "user", content: "What is the climate of SF like?" }] },
     thread,
   );
 
-  // Vòng duyệt: còn __interrupt__ nghĩa là còn tool call chờ duyệt.
-  // Phải lặp vì Model có thể gọi tool nhiều lần liên tiếp.
+  // Còn __interrupt__ nghĩa là còn tool call chờ duyệt.
+  // Phải lặp, vì đọc kết quả xong Model có thể yêu cầu gọi tool tiếp.
   while (result.__interrupt__) {
     const interruptRequest = result.__interrupt__[0];
     console.log(
@@ -81,30 +86,31 @@ async function main() {
     );
 
     const answer = await rl.question("Đồng ý cho chạy Tool? (y/n) ");
-    // Mỗi tool call đang chờ cần 1 quyết định.
+    const isApproved = answer.trim().toLowerCase() === "y";
+    // Mỗi tool call đang chờ cần 1 decision:
+    //   y → duyệt tất cả
+    //   n → từ chối tất cả
     const decisions = interruptRequest.value.actionRequests.map(() =>
-      answer === "y"
+      isApproved
         ? { type: "approve" }
         : { type: "reject", message: "Người dùng từ chối" },
     );
 
-    // Command: vừa cập nhật state, vừa điều khiển hướng đi của graph.
-    // - goto: chọn node tiếp theo hoặc END.
-    // - update: cập nhật state.
-    // - resume: giá trị gửi vào chỗ interrupt() đang dừng, để chạy tiếp.
-    //
-    // Ở đây resume mang decisions cho middleware xử lý từng tool call:
-    // approve (cho chạy) / reject (không chạy) / edit (sửa rồi chạy).
+    const previousCount = result.messages.length;
     result = await agent.invoke(new Command({ resume: { decisions } }), thread);
 
-    // Debug: in kết quả thật của tool (chỉ ToolMessage có tool_call_id).
-    // Tool lỗi (vd: lỗi mạng) thì nội dung là thông báo lỗi từ catch() trong helpers/tool.js.
-    const toolMessage = result.messages.findLast((m) => m.tool_call_id);
-    if (toolMessage) console.log("\n[Tool trả về]:", toolMessage.content);
+    // Người dùng từ chối thì tool không chạy, và ToolMessage báo cho Model biết điều đó.
+    const toolMessages = result.messages
+      .slice(previousCount)
+      .filter((message) => ToolMessage.isInstance(message));
+    for (const message of toolMessages) {
+      const label = message.status === "error" ? "Tool lỗi hoặc bị từ chối" : "Tool trả về";
+      console.log(`\n[${label}]:`, message.text);
+    }
   }
 
   rl.close();
-  console.log("\n>>> KẾT QUẢ CUỐI:", result.messages.at(-1).content);
+  console.log("\n>>> KẾT QUẢ CUỐI:", result.messages.at(-1).text);
 }
 
 main();

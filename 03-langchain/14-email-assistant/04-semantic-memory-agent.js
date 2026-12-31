@@ -232,7 +232,7 @@ async function demoMemoryTools() {
     config,
   );
 
-  console.log("Agent:", rememberResponse.messages.at(-1).content);
+  console.log("Agent:", rememberResponse.messages.at(-1).text);
 
   // Lượt 2: hỏi lại, agent gọi search_memory để tìm.
   const recallResponse = await responseAgent.invoke(
@@ -247,7 +247,7 @@ async function demoMemoryTools() {
     config,
   );
 
-  console.log("Agent:", recallResponse.messages.at(-1).content);
+  console.log("Agent:", recallResponse.messages.at(-1).text);
 
   console.log("Namespaces:", await store.listNamespaces());
 

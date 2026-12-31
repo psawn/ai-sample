@@ -62,7 +62,7 @@ async function main() {
   });
 
   // Message cuối trong lịch sử là câu trả lời của agent.
-  console.log(response.messages.at(-1).content);
+  console.log(response.messages.at(-1).text);
 }
 
 main();

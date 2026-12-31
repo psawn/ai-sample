@@ -21,8 +21,12 @@
 require("../../_shared/polyfill");
 require("dotenv").config();
 
-const { HumanMessage, SystemMessage } = require("@langchain/core/messages");
-const { tool } = require("@langchain/core/tools");
+const {
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} = require("@langchain/core/messages");
+const { ToolInputParsingException, tool } = require("@langchain/core/tools");
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 const { z } = require("zod");
 
@@ -116,8 +120,8 @@ async function query(question, maxTurns = 5) {
       !aiMessage.tool_calls || aiMessage.tool_calls.length === 0;
 
     if (isFinished) {
-      console.log("Answer:", aiMessage.content);
-      return aiMessage.content;
+      console.log("Answer:", aiMessage.text);
+      return aiMessage.text;
     }
 
     // Bước 3: model có thể gọi nhiều Tool trong 1 turn -> chạy hết.
@@ -127,7 +131,19 @@ async function query(question, maxTurns = 5) {
 
       // Truyền cả object tool_call (có id), không chỉ args
       // -> nhận sẵn ToolMessage kèm tool_call_id, không cần tự dựng.
-      const toolMessage = await toolsByName[call.name].invoke(call);
+      let toolMessage;
+      try {
+        toolMessage = await toolsByName[call.name].invoke(call);
+      } catch (error) {
+        if (!(error instanceof ToolInputParsingException)) throw error;
+        // Model truyền sai tham số, VD số thay vì chuỗi. Gửi lỗi lại để Model tự sửa.
+        toolMessage = new ToolMessage({
+          tool_call_id: call.id,
+          name: call.name,
+          status: "error",
+          content: `Invalid arguments, fix them and retry. ${error.message}`,
+        });
+      }
       console.log("-> Kết quả:", toolMessage.content);
       messages.push(toolMessage);
     }

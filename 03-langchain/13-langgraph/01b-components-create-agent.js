@@ -20,6 +20,8 @@ require("dotenv").config();
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 const { createAgent } = require("langchain");
 
+const { toolHistoryMiddleware } = require("../../_shared/tool-history");
+
 const { webSearch } = require("./helpers/tool");
 
 /**
@@ -28,7 +30,7 @@ const { webSearch } = require("./helpers/tool");
  * - `createAgent` không log từng node, nên không thấy từng bước gọi tool như bản manual.
  */
 function printAnswer(result) {
-  console.log(`\n>>> KẾT QUẢ CUỐI: ${result.messages.at(-1).content}\n`);
+  console.log(`\n>>> KẾT QUẢ CUỐI: ${result.messages.at(-1).text}\n`);
 }
 
 // System prompt: trợ lý nghiên cứu, được gọi tool nhiều lần (song song hoặc nối tiếp).
@@ -53,11 +55,13 @@ async function main() {
     model: llm,
     tools: [webSearch],
     systemPrompt: prompt,
+    // Báo lỗi khi Model trả lời rỗng, và cấp ID mới khi Model đặt trùng ID cho tool call.
+    middleware: [toolHistoryMiddleware],
   });
 
   // Câu 1: kiến thức phổ thông -> Model tự trả lời, không gọi tool.
   console.log(
-    "\n========== Câu 1: Câu hỏi phổ thông - Model tự trả lời ngay, KHÔNG gọi Tool ==========",
+    "\n========== Câu 1: Câu hỏi phổ thông (thường không cần gọi Tool) ==========",
   );
   const result1 = await agent.invoke({
     messages: [{ role: "user", content: "What is the capital of Australia?" }],
@@ -66,7 +70,7 @@ async function main() {
 
   // Câu 2: thông tin chi tiết, ít phổ biến -> Model gọi 1 tool.
   console.log(
-    "\n========== Câu 2: Câu hỏi tra cứu chi tiết - Model cần gọi 1 Tool ==========",
+    "\n========== Câu 2: Câu hỏi tra cứu chi tiết (thường gọi 1 Tool) ==========",
   );
   const result2 = await agent.invoke({
     messages: [
@@ -79,7 +83,7 @@ async function main() {
   printAnswer(result2);
 
   // Câu 3: 2 câu hỏi độc lập -> Model gọi nhiều tool cùng lúc.
-  console.log("\n========== Câu 3: Câu hỏi song song - Model gọi nhiều Tool cùng lúc ==========");
+  console.log("\n========== Câu 3: 2 câu hỏi độc lập (có thể gọi nhiều Tool cùng lúc) ==========");
   const result3 = await agent.invoke({
     messages: [
       {
@@ -92,7 +96,7 @@ async function main() {
 
   // Câu 4: câu sau cần kết quả câu trước -> Model tra cứu nối tiếp qua nhiều vòng.
   // Thứ tự: đội thắng -> bang của đội -> GDP của bang.
-  console.log("\n========== Câu 4: Câu hỏi chuỗi - Model chạy vòng lặp tra cứu qua nhiều bước ==========");
+  console.log("\n========== Câu 4: Câu sau cần kết quả câu trước (thường gọi Tool nhiều vòng) ==========");
   const query =
     "Who won the super bowl in 2024? In what state is the winning team headquarters " +
     "located? What is the GDP of that state? Answer each question.";

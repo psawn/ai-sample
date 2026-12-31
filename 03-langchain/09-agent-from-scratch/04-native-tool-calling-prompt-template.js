@@ -24,8 +24,9 @@
 require("../../_shared/polyfill");
 require("dotenv").config();
 
+const { ToolMessage } = require("@langchain/core/messages");
 const { ChatPromptTemplate } = require("@langchain/core/prompts");
-const { tool } = require("@langchain/core/tools");
+const { ToolInputParsingException, tool } = require("@langchain/core/tools");
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 const { z } = require("zod");
 
@@ -90,14 +91,26 @@ async function query(question, maxTurns = 5) {
 
     // Không có tool_calls -> câu trả lời cuối.
     if (!aiMessage.tool_calls || aiMessage.tool_calls.length === 0) {
-      console.log("Answer:", aiMessage.content);
-      return aiMessage.content;
+      console.log("Answer:", aiMessage.text);
+      return aiMessage.text;
     }
 
     // Có tool_calls -> chạy từng tool, đưa ToolMessage vào messages.
     for (const call of aiMessage.tool_calls) {
       console.log(`Đang gọi tool: ${call.name}(${JSON.stringify(call.args)})`);
-      const toolMessage = await toolsByName[call.name].invoke(call);
+      let toolMessage;
+      try {
+        toolMessage = await toolsByName[call.name].invoke(call);
+      } catch (error) {
+        if (!(error instanceof ToolInputParsingException)) throw error;
+        // Model truyền sai tham số, VD số thay vì chuỗi. Gửi lỗi lại để Model tự sửa.
+        toolMessage = new ToolMessage({
+          tool_call_id: call.id,
+          name: call.name,
+          status: "error",
+          content: `Invalid arguments, fix them and retry. ${error.message}`,
+        });
+      }
       console.log("-> Kết quả:", toolMessage.content);
       messages.push(toolMessage);
     }

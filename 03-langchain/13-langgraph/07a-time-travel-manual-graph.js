@@ -1,21 +1,20 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 7: TIME TRAVEL (QUAY LẠI CHECKPOINT CŨ, RẼ NHÁNH) - BẢN DỰNG GRAPH BẰNG TAY
 //
-// Mục đích: quay lại 1 checkpoint cũ và thử nhiều cách chạy tiếp khác nhau.
+// Mục đích: quay lại 1 checkpoint cũ và thử nhiều cách chạy tiếp.
 //
-// Checkpointer lưu state sau mỗi bước. Ta quay lại 1 checkpoint cũ và chạy tiếp
-// theo nhiều cách khác nhau -> mỗi cách tạo 1 nhánh (branch) lịch sử riêng.
+// Từ cần biết:
+// - checkpoint: bản lưu state của agent sau mỗi bước.
+// - branch: 1 cách chạy tiếp từ checkpoint cũ.
 //
-// Các branch (2, 3, 4 đều rẽ ra từ cùng 1 checkpoint dừng trước "action"):
-// 1. Original: chạy lần đầu, bị chặn trước node "action".
-// 2. Replay: chạy tiếp như cũ từ checkpoint đó.
-// 3. Edit: sửa query của tool call rồi chạy.
-// 4. Inject mock: chèn kết quả tool giả rồi chạy tiếp.
+// Các branch trong bài:
+//   Branch 1: chạy lần đầu, dừng trước khi tool chạy. Đây là checkpoint để quay lại.
+//   Branch 2: quay lại, chạy tiếp như bình thường.
+//   Branch 3: quay lại, sửa tham số của tool call rồi chạy tiếp.
+//   Branch 4: quay lại, đưa kết quả giả cho Model thay vì chạy tool. Model yêu cầu gọi thêm thì vẫn chạy tool thật.
 //
-// Model có thể gọi tool nhiều lần, lần nào cũng bị interruptBefore chặn.
-// -> Mỗi branch phải lặp resume tới khi state.next rỗng.
-//
-// Dùng Agent ở helpers/agent-with-interrupt.js. Bản createAgent: 07b-time-travel-create-agent.js.
+// Bản dùng createAgent: 07b-time-travel-create-agent.js.
+// Cách chạy (từ thư mục gốc của repo): node 03-langchain/13-langgraph/07a-time-travel-manual-graph.js
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -37,21 +36,27 @@ If you need to look up some information before asking a follow up question, you 
 /** In dữ liệu trả về sau mỗi node chạy xong. */
 function printStepEvent(event) {
   for (const [node, value] of Object.entries(event)) {
-    // Lúc bị interruptBefore chặn, stream() trả thêm event phụ "__interrupt__".
-    // Event này không có messages, không phải node thật -> bỏ qua.
+    // Lúc agent dừng, stream() trả thêm event "__interrupt__". Event này không có messages nên bỏ qua.
     if (!value?.messages) continue;
 
-    const lastMessage = value.messages.at(-1);
-    console.log(`[${node}]`, lastMessage.content || lastMessage.tool_calls);
+    for (const message of value.messages) {
+      if (message.text) console.log(`[${node}]`, message.text);
+      if (message.tool_calls?.length) {
+        console.log(`[${node}]`, JSON.stringify(message.tool_calls, null, 2));
+      }
+    }
   }
 }
 
+// Code tự duyệt tối đa 10 lần. Nếu không giới hạn, Model có thể yêu cầu gọi tool mãi và tốn tiền API.
+const MAX_AUTO_APPROVALS = 10;
+
 /**
- * Chạy tiếp từ `config` (1 checkpoint cụ thể) tới khi xong (`state.next` rỗng).
+ * Chạy từ checkpoint cũ tới khi agent trả lời xong.
  *
- * - Lần đầu: chạy từ đúng `config` truyền vào.
- * - Lần sau: dùng `thread` (không kèm checkpoint) → chạy tiếp đúng nhánh vừa tạo,
- *   không rẽ nhánh lại từ `config` ban đầu.
+ * - Lần đầu: chạy từ `config`, tức checkpoint cũ.
+ * - Các lần sau: chạy từ `thread`, tức checkpoint mới nhất.
+ *   Nếu vẫn dùng `config`, graph quay lại checkpoint cũ mãi và không bao giờ xong.
  */
 async function resumeUntilDone(abot, config, thread) {
   let events = await abot.graph.stream(null, config);
@@ -60,7 +65,10 @@ async function resumeUntilDone(abot, config, thread) {
   }
 
   let state = await abot.graph.getState(thread);
-  while (state.next.length > 0) {
+  for (let i = 0; state.next.length > 0; i++) {
+    if (i === MAX_AUTO_APPROVALS) {
+      throw new Error("Model yêu cầu gọi tool quá nhiều lần.");
+    }
     events = await abot.graph.stream(null, thread);
     for await (const event of events) {
       printStepEvent(event);
@@ -88,13 +96,12 @@ async function main() {
     },
   };
 
-  // Branch 1 (gốc): chạy lần đầu tới khi bị chặn.
   console.log(
     '\n========== [BRANCH 1] Chạy lần đầu (Bị chặn trước Node "action") ==========',
   );
 
   const firstEvents = await abot.graph.stream(
-    { messages: [new HumanMessage("Whats the weather in LA?")] },
+    { messages: [new HumanMessage("What is the climate of LA like?")] },
     thread,
   );
 
@@ -110,38 +117,36 @@ async function main() {
 
   console.log(`\n-> Tổng số checkpoint trong Memory: ${states.length}`);
 
-  // Điểm rẽ nhánh: checkpoint dừng trước node "action" (next chứa "action").
-  // Tìm theo next, không đoán theo vị trí, vì số checkpoint thực tế có thể thay đổi.
+  // Tìm checkpoint đang dừng trước node "action" (node chạy tool).
   const toReplay = states.find((snapshot) => snapshot.next.includes("action"));
+  const pendingToolCalls = toReplay?.values.messages.at(-1).tool_calls ?? [];
+  // Model có thể không gọi web_search. Khi đó không có tool call để thử các branch.
+  if (!pendingToolCalls.some((toolCall) => toolCall.name === webSearch.name)) {
+    console.log("-> Model không gọi web_search nên không rẽ nhánh được.");
+    return;
+  }
   console.log("-> Checkpoint gốc được chọn để rẽ nhánh, Node sắp chạy:", toReplay.next);
 
-  // Branch 2 (replay): chạy tiếp như cũ từ checkpoint đó.
   console.log(
     "\n========== [BRANCH 2] Replay: Chạy tiếp từ checkpoint cũ ==========",
   );
 
   const branch2State = await resumeUntilDone(abot, toReplay.config, thread);
-  console.log(">>> [Branch 2] Kết quả:", branch2State.values.messages.at(-1).content);
+  console.log(">>> [Branch 2] Kết quả:", branch2State.values.messages.at(-1).text);
 
-  // Branch 3 (edit): sửa tool call tại checkpoint cũ rồi rẽ nhánh.
   console.log(
     "\n========== [BRANCH 3] Edit: Sửa Tool Call rồi tạo nhánh mới ==========",
   );
 
-  const lastMessage = toReplay.values.messages.at(-1);
-  const toolCallId = lastMessage.tool_calls[0].id;
+  const searchCall = pendingToolCalls.find((toolCall) => toolCall.name === webSearch.name);
 
-  // Sửa trên object JS đang giữ, checkpoint đã lưu chưa bị đổi.
-  // Giữ nguyên id -> updateState() bên dưới thay đúng message này, không tạo message mới.
-  lastMessage.tool_calls = [
-    {
-      name: "web_search",
-      args: { query: "current weather in LA, accuweather" },
-      id: toolCallId,
-    },
-  ];
+  // Chỉ sửa args, giữ nguyên id và type của tool call.
+  // Thiếu type thì web_search báo lỗi thiếu input.
+  searchCall.args = {
+    input: "average temperature in Los Angeles",
+  };
 
-  // Ghi state đã sửa vào toReplay.config -> tạo checkpoint mới cho branch 3.
+  // Lưu state đã sửa thành 1 checkpoint mới. Checkpoint cũ không đổi.
   const branch3Config = await abot.graph.updateState(
     toReplay.config,
     toReplay.values,
@@ -154,28 +159,25 @@ async function main() {
   );
 
   const branch3State = await resumeUntilDone(abot, branch3Config, thread);
-  console.log(">>> [Branch 3] Kết quả:", branch3State.values.messages.at(-1).content);
+  console.log(">>> [Branch 3] Kết quả:", branch3State.values.messages.at(-1).text);
 
-  // Branch 4 (inject mock): chèn kết quả tool giả rồi rẽ nhánh.
   console.log(
     "\n========== [BRANCH 4] Inject: Chèn ToolMessage giả lập ==========",
   );
 
-  const finalToolCallId = toReplay.values.messages.at(-1).tool_calls[0].id;
-
-  // ToolMessage giả, đóng vai kết quả của web_search.
+  // Mỗi tool call cần 1 ToolMessage. Ở đây các tool call dùng chung 1 kết quả giả.
   const stateUpdate = {
-    messages: [
-      new ToolMessage({
-        tool_call_id: finalToolCallId,
-        name: "web_search",
-        content: "54 degree celcius",
-      }),
-    ],
+    messages: toReplay.values.messages.at(-1).tool_calls.map(
+      (toolCall) =>
+        new ToolMessage({
+          tool_call_id: toolCall.id,
+          name: toolCall.name,
+          content: "The average temperature in LA is 54 degrees Celsius.",
+        }),
+    ),
   };
 
-  // asNode "action": coi như node "action" vừa chạy xong.
-  // -> Tạo checkpoint mới cho branch 4, node kế tiếp là "llm".
+  // Tham số "action": coi như node "action" vừa chạy xong, nên node chạy tiếp là "llm".
   const branch4Config = await abot.graph.updateState(
     toReplay.config,
     stateUpdate,
@@ -185,11 +187,11 @@ async function main() {
   const branch4StateBefore = await abot.graph.getState(branch4Config);
   console.log(
     "-> Kết quả Tool giả lập đã chèn:",
-    branch4StateBefore.values.messages.at(-1).content,
+    branch4StateBefore.values.messages.at(-1).text,
   );
 
   const branch4State = await resumeUntilDone(abot, branch4Config, thread);
-  console.log(">>> [Branch 4] Kết quả:", branch4State.values.messages.at(-1).content);
+  console.log(">>> [Branch 4] Kết quả:", branch4State.values.messages.at(-1).text);
 }
 
 main();

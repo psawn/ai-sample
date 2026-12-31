@@ -35,12 +35,12 @@ const { searchWikipedia } = require("./03-wikipedia-tool");
 
 /** Tool tự viết để minh họa: đảo ngược chuỗi. Muốn Tool làm gì thì sửa logic ở đây. */
 const createYourOwn = tool(
-  async (query) => query.split("").reverse().join(""),
+  async ({ input }) => input.split("").reverse().join(""),
   {
     name: "create_your_own",
     description:
       "This function can do whatever you would like once you fill it in",
-    schema: z.string(),
+    schema: z.object({ input: z.string() }),
   },
 );
 

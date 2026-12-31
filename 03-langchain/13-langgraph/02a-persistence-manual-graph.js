@@ -1,16 +1,20 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 2: PERSISTENCE (NHỚ HỘI THOẠI) - BẢN DỰNG GRAPH BẰNG TAY
 //
-// Mục đích: agent nhớ được các lượt trước trong cùng 1 cuộc hội thoại.
+// Mục đích: agent nhớ được các câu trước trong cùng 1 cuộc hội thoại.
 //
-// Agent nhớ hội thoại qua nhiều lượt nhờ checkpointer (MemorySaver).
-// - Cùng thread_id: agent thấy toàn bộ lịch sử. Hỏi "cái nào ấm hơn" không cần nhắc lại SF, LA.
-// - Khác thread_id: hội thoại mới, không có ngữ cảnh cũ.
+// Từ cần biết:
+// - checkpointer: nơi lưu lịch sử chat.
+// - thread_id: mã của 1 cuộc hội thoại.
 //
-// Dùng Agent ở helpers/agent-with-memory.js. Bản createAgent: 02b-persistence-create-agent.js.
+// VD đã hỏi khí hậu SF và LA ở thread "1", giờ hỏi "Which one is warmer?":
+//   Thread "1" → agent nhớ SF và LA, nên trả lời được
+//   Thread "2" → agent không biết đang so sánh gì
 //
-// MemorySaver chỉ lưu trong RAM, tắt chương trình là mất.
-// Dự án thật dùng checkpointer lưu bền (SQLite, Postgres...).
+// MemorySaver lưu trong RAM, tắt chương trình là mất. App thật thì lưu vào database, VD Postgres.
+//
+// Agent dựng bằng tay trong helpers/agent-with-memory.js. Bản dùng createAgent: 02b-persistence-create-agent.js.
+// Cách chạy (từ thư mục gốc của repo): node 03-langchain/13-langgraph/02a-persistence-manual-graph.js
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -29,16 +33,18 @@ You are allowed to make multiple calls (either together or in sequence). \
 Only look up information when you are sure of what you want. \
 If you need to look up some information before asking a follow up question, you are allowed to do that!`;
 
-// In mỗi bước stream: tên node vừa chạy + message mới nhất.
-// stepCount đánh số bước -> dễ thấy mỗi step bắt đầu ở đâu.
 let stepCount = 0;
-/** In 1 event khi stream: số thứ tự bước, node vừa chạy và message cuối (hoặc tool call) của node đó. */
+/** In ra node vừa chạy và các message node đó tạo ra. */
 function printStepEvent(event) {
   stepCount += 1;
   console.log(`--- Step ${stepCount} ---`);
   for (const [node, value] of Object.entries(event)) {
-    const lastMessage = value.messages.at(-1);
-    console.log(`[${node}]`, lastMessage.content || lastMessage.tool_calls);
+    for (const message of value.messages) {
+      if (message.text) console.log(`[${node}]`, message.text);
+      if (message.tool_calls?.length) {
+        console.log(`[${node}]`, JSON.stringify(message.tool_calls, null, 2));
+      }
+    }
   }
 }
 
@@ -50,37 +56,34 @@ async function main() {
     temperature: 0,
   });
 
-  // 1 checkpointer cho cả agent, lưu hội thoại của mọi thread_id.
   const memory = new MemorySaver();
   const abot = new Agent(llm, [webSearch], memory, prompt);
 
-  // 2 thread_id = 2 cuộc hội thoại độc lập, dùng chung 1 checkpointer.
+  // 2 cuộc hội thoại riêng, cùng lưu trong 1 checkpointer.
   const thread1 = { configurable: { thread_id: "1" } };
   const thread2 = { configurable: { thread_id: "2" } };
 
-  // Thread 1 - lượt 1: hỏi thời tiết SF.
-  console.log("\n========== Thread 1 - Lượt 1: Hỏi thời tiết SF ==========");
+  console.log("\n========== Thread 1 - Lượt 1: Hỏi khí hậu SF ==========");
   const events1 = await abot.graph.stream(
-    { messages: [new HumanMessage("What is the weather in sf?")] },
+    { messages: [new HumanMessage("What is the climate of SF like?")] },
     thread1,
   );
   for await (const event of events1) {
     printStepEvent(event);
   }
 
-  // Thread 1 - lượt 2: chỉ hỏi "LA thì sao?" -> agent hiểu là hỏi thời tiết LA.
+  // Chỉ hỏi "LA thì sao?", agent vẫn hiểu là hỏi khí hậu LA.
   console.log("\n========== Thread 1 - Lượt 2: Hỏi tiếp về LA (vẫn thread 1) ==========");
   const events2 = await abot.graph.stream(
-    { messages: [new HumanMessage("What about in la?")] },
+    { messages: [new HumanMessage("What about LA?")] },
     thread1,
   );
   for await (const event of events2) {
     printStepEvent(event);
   }
 
-  // Thread 1 - lượt 3: "Cái nào ấm hơn?" -> agent nhớ SF và LA nhờ checkpointer.
   console.log(
-    "\n========== Thread 1 - Lượt 3: 'Cái nào ấm hơn?' -> Agent tự nhớ SF & LA nhờ checkpointer ==========",
+    "\n========== Thread 1 - Lượt 3: Hỏi 'Cái nào ấm hơn?' (lịch sử có SF & LA) ==========",
   );
   const events3 = await abot.graph.stream(
     { messages: [new HumanMessage("Which one is warmer?")] },
@@ -90,7 +93,6 @@ async function main() {
     printStepEvent(event);
   }
 
-  // Thread 2: hỏi y hệt nhưng khác thread_id -> không có ngữ cảnh cũ.
   console.log(
     "\n========== Thread 2 - Hỏi lại y hệt câu trên nhưng khác thread_id -> KHÔNG có ngữ cảnh cũ ==========",
   );

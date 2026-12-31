@@ -108,7 +108,7 @@ async function main() {
     `📁 File trong filesystem ảo: ${Object.keys(result.files ?? {}).join(", ") || "(không có)"}`,
   );
 
-  console.log(`\n>>> KẾT QUẢ CUỐI:\n${result.messages.at(-1).content}\n`);
+  console.log(`\n>>> KẾT QUẢ CUỐI:\n${result.messages.at(-1).text}\n`);
 }
 
 main();

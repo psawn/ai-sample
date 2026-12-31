@@ -1,17 +1,20 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 3: STREAMING TỪNG TOKEN - BẢN DỰNG GRAPH BẰNG TAY
 //
-// Mục đích: hiện câu trả lời dần trên màn hình, người dùng không phải chờ.
+// Mục đích: hiện câu trả lời ngay khi Model đang viết, giống ChatGPT.
 //
-// In câu trả lời dần từng mẩu chữ (chunk) ngay khi Model sinh ra, giống ChatGPT.
-// - .stream(): trả kết quả sau mỗi node chạy xong.
-// - .streamEvents(): trả event chi tiết hơn, kể cả từng chunk chữ Model đang sinh.
-// - Event "on_chat_model_stream": chứa 1 chunk chữ.
+// Từ cần biết:
+// - chunk: 1 phần câu trả lời Model vừa gửi, VD "San", " Francisco". Chunk có thể không có chữ, VD khi Model yêu cầu gọi tool.
+// - streamEvents(): báo từng event trong lúc agent chạy.
+// - on_chat_model_stream: event báo Model vừa gửi 1 chunk.
 //
-// Lúc agent gọi tool thì chưa có chữ để stream.
-// Chunk chỉ xuất hiện khi Model bắt đầu viết câu trả lời.
+// Luồng xử lý:
+//   1. streamEvents() → nhận từng event.
+//   2. Gặp on_chat_model_stream → đọc chunk.
+//   3. Chunk có chữ → in ngay ra màn hình.
 //
-// Bản createAgent: 03b-streaming-tokens-create-agent.js.
+// Bản dùng createAgent: 03b-streaming-tokens-create-agent.js.
+// Cách chạy (từ thư mục gốc của repo): node 03-langchain/13-langgraph/03a-streaming-tokens-manual-graph.js
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -41,17 +44,17 @@ async function main() {
   const memory = new MemorySaver();
   const abot = new Agent(llm, [webSearch], memory, prompt);
 
-  // Mỗi thread_id = 1 cuộc hội thoại riêng (xem 02a-persistence-manual-graph.js).
+  // thread_id: mã của cuộc hội thoại.
   const thread = {
     configurable: {
       thread_id: "4",
     },
   };
 
-  // version "v2": định dạng event mới nhất của streamEvents.
+  // version: định dạng event mà streamEvents trả về.
   const events = abot.graph.streamEvents(
     {
-      messages: [new HumanMessage("What is the weather in SF?")],
+      messages: [new HumanMessage("What is the climate of SF like?")],
     },
     {
       ...thread,
@@ -59,16 +62,15 @@ async function main() {
     },
   );
 
-  // Nhận từng event ngay khi nó xảy ra.
   for await (const event of events) {
-    // "on_chat_model_stream": 1 chunk chữ Model vừa sinh ra.
     if (event.event === "on_chat_model_stream") {
-      const content = event.data.chunk.content;
+      // content có thể là mảng, còn text luôn là chuỗi.
+      const text = event.data.chunk.text;
 
-      // content rỗng: Model đang gọi tool, chưa có chữ -> bỏ qua.
-      if (content) {
-        // "|" chỉ để thấy ranh giới giữa các chunk, không phải do Model sinh ra.
-        process.stdout.write(`${content}|`);
+      // Chunk có thể rỗng, VD khi Model đang yêu cầu gọi tool.
+      if (text) {
+        // Thêm "|" để thấy mỗi chunk dài tới đâu.
+        process.stdout.write(`${text}|`);
       }
     }
   }

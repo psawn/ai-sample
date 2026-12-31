@@ -1,13 +1,20 @@
 // =======================================================================
 // LANGGRAPH - BƯỚC 3: STREAMING TỪNG TOKEN - BẢN createAgent
 //
-// Mục đích: stream từng chunk như 03a, với agent tạo bằng createAgent.
+// Mục đích: hiện câu trả lời ngay khi Model đang viết, giống ChatGPT.
 //
-// In câu trả lời dần từng mẩu chữ (chunk) ngay khi Model sinh ra.
-// Agent tạo bằng createAgent, không tự dựng graph.
+// Từ cần biết:
+// - chunk: 1 phần câu trả lời Model vừa gửi, VD "San", " Francisco". Chunk có thể không có chữ, VD khi Model yêu cầu gọi tool.
+// - streamEvents(): báo từng event trong lúc agent chạy.
+// - on_chat_model_stream: event báo Model vừa gửi 1 chunk.
 //
-// Cùng bài toán với 03a-streaming-tokens-manual-graph.js.
-// Giải thích .stream() và .streamEvents() xem ở bản đó.
+// Luồng xử lý:
+//   1. streamEvents() → nhận từng event.
+//   2. Gặp on_chat_model_stream → đọc chunk.
+//   3. Chunk có chữ → in ngay ra màn hình.
+//
+// Bản tự dựng graph: 03a-streaming-tokens-manual-graph.js.
+// Cách chạy (từ thư mục gốc của repo): node 03-langchain/13-langgraph/03b-streaming-tokens-create-agent.js
 // =======================================================================
 
 require("../../_shared/polyfill");
@@ -16,6 +23,8 @@ require("dotenv").config();
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 const { MemorySaver } = require("@langchain/langgraph");
 const { createAgent } = require("langchain");
+
+const { toolHistoryMiddleware } = require("../../_shared/tool-history");
 
 const { webSearch } = require("./helpers/tool");
 
@@ -34,29 +43,31 @@ async function main() {
   });
 
   const memory = new MemorySaver();
-  // Khai báo tools: Agent sẽ tự động chạy tool và gửi lại kết quả cho LLM theo vòng lặp cho đến khi hoàn tất.
+  // Agent tự lặp: Model yêu cầu gọi tool → chạy tool → Model đọc kết quả.
   const agent = createAgent({
     model: llm,
     tools: [webSearch],
     systemPrompt: prompt,
     checkpointer: memory,
+    // Chỉ gửi cho Model kết quả tool của 3 câu hỏi gần nhất. Lịch sử đã lưu vẫn giữ đủ.
+    middleware: [toolHistoryMiddleware],
   });
 
-  // Mỗi thread_id = 1 cuộc hội thoại riêng.
+  // thread_id: mã của cuộc hội thoại.
   const thread = { configurable: { thread_id: "4" } };
   const events = agent.streamEvents(
-    { messages: [{ role: "user", content: "What is the weather in SF?" }] },
+    { messages: [{ role: "user", content: "What is the climate of SF like?" }] },
     { ...thread, version: "v2" },
   );
 
-  // Nhận từng event ngay khi nó xảy ra.
   for await (const event of events) {
-    // "on_chat_model_stream": 1 chunk chữ Model vừa sinh ra.
     if (event.event === "on_chat_model_stream") {
-      const content = event.data.chunk.content;
-      // content rỗng: Model đang gọi tool, chưa có chữ -> bỏ qua.
-      if (content) {
-        process.stdout.write(`${content}|`);
+      // content có thể là mảng, còn text luôn là chuỗi.
+      const text = event.data.chunk.text;
+      // Chunk có thể rỗng, VD khi Model đang yêu cầu gọi tool.
+      if (text) {
+        // Thêm "|" để thấy mỗi chunk dài tới đâu.
+        process.stdout.write(`${text}|`);
       }
     }
   }
