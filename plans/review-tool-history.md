@@ -6,6 +6,20 @@
 
 Lưu ngày 2026-12-31. Phần đã sửa nằm trong commit becbe5a.
 
+## Prompt để chạy tiếp
+
+Chỉ cần gõ: `Đọc plans/review-tool-history.md rồi làm theo mục "Prompt để chạy tiếp"`
+
+> Làm hết mục "Việc còn lại" trong file này, dùng /cross-review với Codex.
+>
+> - Cả Claude và Codex đều đọc hết từng file, cả code cũ, không chỉ đọc diff. Hai bên review độc lập trước, rồi mới so kết quả.
+> - Tìm lỗi bằng cách chạy thử: LLM trả rỗng, gọi nhiều tool cùng lúc, sai tham số, lỗi giữa chừng, user nhập sai.
+> - Lỗi nào kiểm chứng được là thật thì sửa luôn, ở file nào cũng được. Tìm xem file khác có bị giống vậy không rồi sửa cùng.
+> - Bảng "Cố ý không sửa": Codex phản biện lại từng điểm. Điểm nào 2 bên không thống nhất thì đưa user quyết.
+> - Comment: dễ hiểu là trước hết, câu gãy gọn, không lủng củng. Theo mẫu comment của `KEEP_QUESTIONS`.
+> - Sửa xong thì chạy lại test và các bài liên quan, rồi cho Codex đọc lại các file vừa sửa. Lặp tới khi Codex không còn lỗi quan trọng, tối đa 3 vòng.
+> - Cuối cùng báo ngắn gọn: đã sửa gì, đã kiểm gì, còn gì chưa kiểm. Không commit khi user chưa bảo.
+
 ## Việc còn lại
 
 1. **Codex chưa trả kết quả vòng đọc hết file cho 10 file này** (hết hạn mức giữa chừng):
@@ -18,6 +32,9 @@ Lưu ngày 2026-12-31. Phần đã sửa nằm trong commit becbe5a.
 3. **Comment mới của các file trên chưa được Codex chấm lại.** Mẫu user đã duyệt là comment của `KEEP_QUESTIONS`: 1 câu ngắn, rồi mỗi trường hợp 1 dòng.
 4. **4 file chỉ đổi `.content` thành `.text` ở chỗ in câu trả lời, chưa chạy lại và chưa ai review:** `14-email-assistant/` 02, 04 và `15-deep-agents/` 01, 02.
 5. **Chưa chạy lại bằng Gemini thật sau lần sửa cuối:** 01a, 02a, 02b, 03a, 04b, 06a, 06b, 07b, `09-agent-from-scratch/04`, `11-tool-routing/07`.
+6. **App enterprise-rag: phần viết tiếp báo cáo đang dở**, commit `fcbae2f`. Trong `07-ai-security-bootcamp/06-enterprise-rag/`: `research-checkpoint.js`, `research-graph.js`, `research-worker.js`, `server.js`, `evals/research-eval.js` và 2 file test.
+   - Test đã qua hết ngày 31/12/2026: `research-graph.test.js` 38/38, `research-worker.test.js` 27/27. Chưa chạy với LLM thật.
+   - Chạy lần lượt từng file test, không chạy cùng lúc. Đặt giới hạn thời gian ít nhất 5 phút, vì hết giờ thì server của test bị tắt và test báo `fetch failed` dù code không lỗi.
 
 ## Cố ý không sửa
 
@@ -47,4 +64,4 @@ Codex có nêu, Claude không đồng ý. Codex cần phản biện lại, chưa
 ## File đã đổi trong đợt này
 
 - Việc 1: 10 file. Việc 2: 14 file. Việc 4: 4 file. Tổng 28 file.
-- Không thuộc đợt này: `07-ai-security-bootcamp/06-enterprise-rag/`, `claude-skills/cross-review/`, `plans/enterprise-rag-local.md`.
+- Việc 6 là phần thêm vào sau, nằm ở commit riêng.
